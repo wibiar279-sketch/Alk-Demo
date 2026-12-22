@@ -250,6 +250,7 @@ h1:focus{outline:0}.log a,p a,.flag a,.inline a{text-decoration:underline;text-u
 .main .btn[data-act=ask]{white-space:normal;height:auto;text-align:left;max-width:100%}
 .say.it{max-width:min(76ch,100%)}.say .li{display:list-item;list-style:disc;margin-left:18px}.say .txt{min-height:1.5em}.how{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-top:10px;white-space:normal}
 .msg.work{display:flex;gap:12px;align-items:center;background:var(--panel);color:inherit;box-shadow:var(--shade)}.msg.work span:nth-child(2){flex:1}.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--fill);border-top-color:var(--act);animation:spin .9s linear infinite;flex:none}@keyframes spin{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
+.join{margin:12px 0;gap:10px;align-items:center}form[data-do=connect] .soft{margin-top:12px}.other{margin-top:14px}.other form{margin-top:12px}
 .hosted [data-act=print],.hosted [data-act=printPaper],.hosted:not(.files) [data-act=excel]{display:none}
 @media print{.tour,.tabbar,#tour,#tip,.toolbar,.hello{display:none!important}.paper{box-shadow:none;padding:0;overflow:visible}.scroll{overflow:visible}td,th{padding:5px 6px}.paper-only .side,.paper-only .head,.paper-only .main .panel:not(:has(.paper)),.paper-only .main .flag,.paper-only summary{display:none!important}.paper-only .split{display:block}.paper-only .panel{border:0;padding:0}}
 </style>
@@ -4625,10 +4626,11 @@ G.Own = {};   // papers the visitor brought: kept in memory only, gone when the 
 })(globalThis);
 </script>
 <script>
-/* The connection to Claude. Two ways in, one way of working:
+/* The connection to Claude. Three ways in, one way of working:
+   - with a key of your own: whoever looks at the page types an API key. It stays in that browser and goes to Anthropic only.
+   - with a relay (../relay): it holds the key of the owner, visitors need an access code.
    - the page is open in claude.ai: Claude answers through the account of the person who looks at it. No key anywhere.
-   - the page is open elsewhere: a small relay (../relay) holds the key. The key is never in this file, a page cannot keep a secret.
-   Without either, the playground simulates the readings and says so. */
+   A key is never part of this file, a page cannot keep a secret. Without a connection the playground simulates the readings and says so. */
 (function (G) {
 'use strict';
 const C = G.Core, V = G.Views, { T, low } = C;
@@ -4681,12 +4683,13 @@ Answer with JSON only: {"subject":"...","body":"..."}` },
 class AiError extends Error { constructor(code, text) { super(text); this.code = code; } }
 const SAY = {
   rate_limited: 'The usage limit is reached for now. Try again later.', session_expired: 'The claude.ai session has ended. Sign in again and reload this page.', image_rejected: 'Claude could not open the picture of this paper.', refused: 'Claude declined this request.', empty_completion: 'Claude gave no answer. Try again.', invalid_json: 'The answer could not be read. Try again.', upstream_error: 'Claude did not answer. Try again in a minute.', truncated: 'The answer was cut off. Try again with fewer pages.', steps: 'This question needed too many look-ups. Ask it in two parts.',
-  not_granted: 'You did not allow this page to ask Claude, or this view cannot.', bad_code: 'The access code is not right.', not_set_up: 'The relay has no API key or no access code of 12 characters or more yet.', origin: 'The relay does not accept questions from this address.', key_refused: 'Anthropic refused the API key of the relay. It may be revoked, out of credit, or limited to certain networks.', too_large: 'This file is too large. Try fewer pages.', unreachable: 'The relay cannot be reached.', bad_request: 'The relay did not understand the question.',
+  not_granted: 'You did not allow this page to ask Claude, or this view cannot.', bad_code: 'The access code is not right.', not_set_up: 'The relay has no API key or no access code of 12 characters or more yet.', origin: 'The relay does not accept questions from this address.', key_refused: 'Anthropic refused the API key of the relay. It may be revoked, out of credit, or limited to certain networks.', too_large: 'This file is too large. Try fewer pages.',
+  key_wrong: 'Anthropic does not accept this API key. It may be mistyped or revoked. Copy it again, or make a new one in the Claude Console.', no_credit: 'This API key has no credit left, or has reached its limit. See Billing in the Claude Console.', forbidden: 'Anthropic refused: this key or this network has no right to do that.', no_browser: 'Your organisation at Anthropic does not allow calls from a browser. Use a relay instead.', no_model: 'This API key may not use this model.', offline: 'Anthropic cannot be reached. Check the internet connection, or whether a network or a browser extension blocks api.anthropic.com.', unreachable: 'The relay cannot be reached.', bad_request: 'The relay did not understand the question.',
 };
 const GONE = ['not_granted', 'sampling_disabled', 'not_declared', 'capability_disabled', 'capability_removed'];
-const fail = (code, text) => new AiError(code, SAY[code] || text || SAY.upstream_error);
-const KEY = 'alkemal-playground-relay', st = { mode: null, images: false, proven: null, err: null, hosted: typeof window !== 'undefined' && !!(window.claude && window.claude.use), relay: { url: '', code: '', fixed: false } };
-let sample = null;
+const fail = (code, text) => new AiError(code || 'upstream_error', SAY[code] || text || SAY.upstream_error);
+const KEY = 'alkemal-playground-relay', OWN = 'alkemal-playground-key', st = { mode: null, images: false, proven: null, err: null, hosted: typeof window !== 'undefined' && !!(window.claude && window.claude.use), relay: { url: '', code: '', fixed: false } };
+let sample = null, own = '';   // the key of the visitor stays in here: not in the books, not in what is saved or copied with them
 const can = k => !!st.mode && C.state.ai.live && !!C.state.ai.on[k] && (!k.endsWith('_reader') || st.images);
 const nameOf = m => 'Claude ' + (NAMES[m] || String(m || '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)$/, ' $1.$2').replace(/^./, c => c.toUpperCase())).trim();
 const proven = by => { st.proven = { by, at: new Date().toTimeString().slice(0, 5) }; st.err = null; };
@@ -4697,7 +4700,18 @@ function setRelay(url, code, keep = true) {
   Object.assign(st, { mode: st.relay.code ? 'relay' : null, images: true, proven: null, err: null });
   if (keep) try { localStorage.setItem(KEY, JSON.stringify({ url: u, code: st.relay.code })); } catch { /* private window: works until the page closes */ }
 }
-function dropRelay() { st.relay.code = ''; Object.assign(st, { mode: null, proven: null, err: null }); try { localStorage.removeItem(KEY); } catch { /* nothing kept */ } }
+/** keep: on this device until it is disconnected. Otherwise the browser forgets the key with the tab. */
+function setKey(text, keep, save = true) {
+  const k = String(text || '').trim();
+  if (k.startsWith('sk-ant-' + 'admin')) throw new AiError('key', 'This is an admin key. Use a normal API key.');
+  if (!/^sk-ant-[\w-]{20,300}$/.test(k)) throw new AiError('key', 'This does not look like an API key of Claude. It starts with sk-ant- and has no spaces.');
+  own = k; Object.assign(st, { mode: 'key', images: true, proven: null, err: null });
+  if (save) try { (keep ? localStorage : sessionStorage).setItem(OWN, k); } catch { /* private window: works until the page closes */ }
+}
+function disconnect() {
+  own = ''; st.relay.code = ''; Object.assign(st, { mode: null, proven: null, err: null });
+  for (const s of ['localStorage', 'sessionStorage']) try { G[s].removeItem(OWN); G[s].removeItem(KEY); } catch { /* nothing kept */ }
+}
 /** Finds out, once, whether anybody can answer here. Calls back when that changes the page. */
 async function init(changed) {
   const fixed = document.querySelector('meta[name=relay]')?.content || '';
@@ -4710,6 +4724,7 @@ async function init(changed) {
   }
   let old = null; try { old = JSON.parse(localStorage.getItem(KEY)); } catch { /* fine without */ }
   if (fixed) st.relay = { ...st.relay, url: fixed, fixed: true };
+  try { const k = sessionStorage.getItem(OWN) || localStorage.getItem(OWN); if (k) { setKey(k, false, false); changed(); return; } } catch { /* fine without */ }
   try { if (old && old.code && (!fixed || old.url === fixed)) setRelay(old.url, old.code, false); } catch { return; }
   if (st.mode) changed();
 }
@@ -4721,7 +4736,7 @@ async function ask(worker, turns, o = {}) {
   const w = WORKERS[worker];
   if (!st.mode) throw fail('not_granted');
   try {
-    const r = await (st.mode === 'claude' ? viaClaude : viaRelay)(worker, w, turns, o);
+    const r = await (st.mode === 'claude' ? viaClaude : viaMessages)(worker, w, turns, o);
     if (!r.text.trim()) throw fail('empty_completion');
     proven(r.by);
     return r;
@@ -4730,6 +4745,7 @@ async function ask(worker, turns, o = {}) {
     const x = e instanceof AiError ? e : fail(e && e.code, e && e.message);
     if (x.code !== 'cancelled') st.err = x.message;
     if (GONE.includes(x.code)) st.mode = null;
+    if (x.code === 'key_wrong') disconnect();
     throw x;
   }
 }
@@ -4750,14 +4766,32 @@ async function viaClaude(worker, w, turns, o) {
   if (r.truncated && !w.tools) throw fail('truncated');
   return { text: r.text + (r.truncated ? ' […]' : ''), by: r.modelApplied ? nameOf(r.modelApplied) : 'Claude, default model' };
 }
+/** The relay adds the key, the model and the instructions itself. */
+async function toRelay(worker, messages, signal) {
+  let r, body;
+  try { r = await fetch(st.relay.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-demo-code': encodeURIComponent(st.relay.code), 'x-demo-worker': worker }, body: JSON.stringify(messages), signal }); body = await r.json(); } catch { throw fail('unreachable'); }
+  if (!r.ok) throw fail(body.error && body.error.code);
+  return body;
+}
+/** Straight to Anthropic with the key of the visitor. The last header says that this is meant to come from a browser. */
+async function toAnthropic(worker, messages, signal) {
+  const w = WORKERS[worker], sonnet = w.model.includes('sonnet');
+  let r, body;
+  try {
+    r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', signal, credentials: 'omit', referrerPolicy: 'no-referrer',
+      headers: { 'content-type': 'application/json', 'x-api-key': own, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true', ...(sonnet ? { 'anthropic-beta': 'server-side-fallback-2026-07-01' } : {}) },
+      body: JSON.stringify({ model: w.model, max_tokens: w.max_tokens, system: [{ type: 'text', text: w.system, cache_control: { type: 'ephemeral' } }], output_config: { effort: w.effort }, ...(w.tools ? { tools: V.TOOLS.map(t => ({ name: t.name, description: t.description, input_schema: t.inputSchema })) } : {}), ...(sonnet ? { fallbacks: 'default' } : {}), messages }) });
+    body = await r.json();
+  } catch { throw fail(r ? 'upstream_error' : 'offline'); }
+  if (r.ok) return body;
+  const said = String(body.error && body.error.message || '');
+  throw fail(/\bCORS\b/.test(said) ? 'no_browser' : /credit balance|usage limit|spend limit/i.test(said) ? 'no_credit' : { 400: 'bad_question', 401: 'key_wrong', 402: 'no_credit', 403: 'forbidden', 404: 'no_model', 413: 'too_large', 429: 'rate_limited', 529: 'rate_limited' }[r.status] || 'upstream_error', `Anthropic did not accept the question: ${said.slice(0, 200)}`);
+}
 const ROUNDS = 8;
-async function viaRelay(worker, w, turns, o) {
+async function viaMessages(worker, w, turns, o) {
   const messages = turns.map((t, n) => ({ role: t.role, content: !n && o.pages ? [...o.pages.map(p => ({ type: 'image', source: { type: 'base64', media_type: p.type, data: p.data } })), { type: 'text', text: t.content }] : t.content }));
   for (let n = 0; n < ROUNDS; n++) {
-    let r, body;
-    try { r = await fetch(st.relay.url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-demo-code': encodeURIComponent(st.relay.code), 'x-demo-worker': worker }, body: JSON.stringify(messages), signal: o.signal }); } catch { throw fail('unreachable'); }
-    try { body = await r.json(); } catch { throw fail('unreachable'); }
-    if (!r.ok) throw fail(body.error && body.error.code);
+    const body = await (st.mode === 'key' ? toAnthropic : toRelay)(worker, messages, o.signal);
     if (body.stop_reason === 'refusal') throw fail('refused');
     if (body.stop_reason === 'tool_use') {
       // The answer goes back exactly as it came, thinking blocks included, and all results in one message.
@@ -4824,7 +4858,7 @@ const answer = (q, past, o) => {
 };
 const test = signal => ask('sku_matcher', [{ role: 'user', content: 'Catalogue:\nTEST-1 | Test\n\nWording to match: Test' }], { signal });
 
-G.AI = { st, WORKERS, TRAY, AiError, can, init, setRelay, dropRelay, read, match, remind, answer, test, clean, nameOf, model: k => NAMES[WORKERS[k].model] };
+G.AI = { st, WORKERS, TRAY, AiError, can, init, setKey, setRelay, disconnect, read, match, remind, answer, test, clean, nameOf, model: k => NAMES[WORKERS[k].model] };
 })(globalThis);
 </script>
 <script>
@@ -4854,7 +4888,7 @@ const panel = (title, body, c = '') => H`<section class="panel ${c}">${title && 
 const flag = (level, body, title) => H`<div class="flag ${{ stop: 'stop', info: 'info', ok: 'ok' }[level] || ''}">${title ? H`<div><b>${title}</b>${body}</div>` : body}</div>`;
 const form = (act, body, o = {}) => H`<form data-do="${act}" ${o.id !== undefined ? H`data-id="${o.id}"` : ''} class="${o.c || ''}" ${o.style ? H`style="${o.style}"` : ''} ${o.x || ''}>${body}</form>`;
 const btn = (act, text, o = {}) => H`<button type="button" class="btn ${o.c || ''}" data-act="${act}" ${Object.entries(o.d || {}).map(([k, v]) => H`data-${k}="${v}" `)} ${o.off ? 'disabled' : ''} ${o.style ? H`style="${o.style}"` : ''}>${text}</button>`;
-const field = (label, name, v = '', o = {}) => H`<label ${o.span ? H`style="grid-column:span ${o.span}"` : ''}>${label}<input name="${name}" value="${v}" ${o.type ? H`type="${o.type}"` : ''} ${o.dec ? H`inputmode="decimal"` : o.int ? H`inputmode="numeric"` : ''} ${o.req ? 'required' : ''} ${o.max ? H`max="${o.max}"` : ''} ${o.min ? H`min="${o.min}"` : ''} ${o.ph ? H`placeholder="${o.ph}"` : ''} ${o.sum ? H`data-sum="${o.sum}"` : ''}></label>`;
+const field = (label, name, v = '', o = {}) => H`<label ${o.span ? H`style="grid-column:span ${o.span}"` : ''}>${label}<input name="${name}" value="${v}" ${o.type ? H`type="${o.type}"` : ''} ${o.dec ? H`inputmode="decimal"` : o.int ? H`inputmode="numeric"` : ''} ${o.req ? 'required' : ''} ${o.max ? H`max="${o.max}"` : ''} ${o.min ? H`min="${o.min}"` : ''} ${o.ph ? H`placeholder="${o.ph}"` : ''} ${o.sum ? H`data-sum="${o.sum}"` : ''} ${o.secret ? H`autocomplete="off" spellcheck="false" autocapitalize="none"` : ''}></label>`;
 const options = (list, now, blank) => H`${blank !== undefined ? H`<option value="">${blank}</option>` : ''}${list.map(([v, t]) => H`<option value="${v}" ${String(v) === String(now ?? '') ? 'selected' : ''}>${t}</option>`)}`;
 const select = (label, name, list, now, o = {}) => H`<label>${label}<select name="${name}" ${o.req ? 'required' : ''}>${options(list, now, o.blank)}</select></label>`;
 const tick = (name, text, o = {}) => H`<label class="tick" ${o.style ? H`style="${o.style}"` : ''}><input type="checkbox" name="${name}" value="${o.v ?? 1}" ${o.on ? 'checked' : ''}> ${text}</label>`;
@@ -4871,7 +4905,9 @@ const CURRENCIES = ['INR', 'USD', 'MYR', 'CAD', 'SGD'];
 const INBOUND = ['shipment_set', 'commercial_invoice', 'packing_list', 'freight_invoice', 'cargo_document'];
 // 'Claude' alone is the simulation. A real answer carries the name of the model that gave it.
 const byWhom = x => x === 'Claude' ? 'Claude, simulated' : x, isAi = x => String(x || '').startsWith('Claude');
-const live = k => G.AI.can(k), viaWhom = () => G.AI.st.mode === 'claude' ? 'through your own Claude account' : 'through the relay of this demo';
+const live = k => G.AI.can(k), viaWhom = () => ({ claude: 'through your own Claude account', key: 'with your own API key', relay: 'through the relay of this demo' })[G.AI.st.mode];
+/** Where the simulation shows, the way out of it is one step away. */
+const joinUp = () => C.state.ai.live && !G.AI.st.mode && !G.AI.st.hosted ? H`<div class="row join"><span class="chip">Simulated</span><a class="btn sm ai" href="#workers">Connect the real Claude</a></div>` : '';
 const readBy = d => d.ai ? H`<span class="chip ${isAi(d.ai) ? 'ai' : ''}">${byWhom(d.ai)}</span>` : H`<span class="chip">Fixed layout, no AI needed</span>`;
 
 // ---- today ---------------------------------------------------------------------------------------------
@@ -4889,7 +4925,7 @@ function queue() {
 }
 
 // ---- documents -------------------------------------------------------------------------------------------
-const tray = (where, note) => { const l = Object.entries(G.Samples).filter(([, s]) => s.where === where), k = where === 'inbound' ? 'document_reader' : 'order_reader'; return H`<section class="panel"><div class="row between"><h2>Sample tray</h2><small>${live(k) ? `Claude ${G.AI.model(k)} reads the pages of scans and PDFs, ${viaWhom()}.` : note}</small></div>${G.ui.busy ? H`<p role="status">${G.ui.busy.text}</p><div class="bar"><i class="soft run"></i></div>${G.ui.busy.live ? btn('stop', 'Stop', { c: 'sm', style: 'margin-top:12px' }) : ''}` : H`<div class="tray">${l.map(([k, s]) => H`<button type="button" class="file" data-act="drop" data-key="${k}" ${T('docs').some(d => d.src === s.name) ? 'disabled' : ''}><b>${s.name}</b><small>${T('docs').some(d => d.src === s.name) ? 'Already in' : s.about}</small></button>`)}${live(k) ? H`<label class="file own"><input type="file" accept="image/*,application/pdf" data-own="${where}"><b>Your own paper</b><small>A photo or a PDF, up to 6 pages. It is sent to Claude, so use one that is not confidential.</small></label>` : ''}</div>`}</section>`; };
+const tray = (where, note) => { const l = Object.entries(G.Samples).filter(([, s]) => s.where === where), k = where === 'inbound' ? 'document_reader' : 'order_reader'; return H`<section class="panel"><div class="row between"><h2>Sample tray</h2><small>${live(k) ? `Claude ${G.AI.model(k)} reads the pages of scans and PDFs, ${viaWhom()}.` : note}</small></div>${live(k) || G.ui.busy ? '' : joinUp()}${G.ui.busy ? H`<p role="status">${G.ui.busy.text}</p><div class="bar"><i class="soft run"></i></div>${G.ui.busy.live ? btn('stop', 'Stop', { c: 'sm', style: 'margin-top:12px' }) : ''}` : H`<div class="tray">${l.map(([k, s]) => H`<button type="button" class="file" data-act="drop" data-key="${k}" ${T('docs').some(d => d.src === s.name) ? 'disabled' : ''}><b>${s.name}</b><small>${T('docs').some(d => d.src === s.name) ? 'Already in' : s.about}</small></button>`)}${live(k) ? H`<label class="file own"><input type="file" accept="image/*,application/pdf" data-own="${where}"><b>Your own paper</b><small>A photo or a PDF, up to 6 pages. It is sent to Claude, so use one that is not confidential.</small></label>` : ''}</div>`}</section>`; };
 /** The pages a paper was read from, when there are any. */
 const scan = d => { const l = d.img ? G.Pages[d.img] || G.Own[d.img] || [] : [], [a, b] = String(d.pages || '').split('-').map(Number); return a ? l.slice(a - 1, b || a) : l; };
 const docRow = d => H`<tr data-href="document-${d.id}"><td>${link('document-' + d.id, d.name)}${d.parent && H`<span class="sku">from a full set, page ${d.pages}</span>`}</td><td>${KINDS[d.kind]}</td><td>${chip(d.st)}</td><td>${readBy(d)}</td><td>${d.owner ? link(d.owner.t + '-' + d.owner.id, d.owner.ref) : d.kind === 'freight_invoice' && d.st === 'confirmed' ? 'Cost of the month' : ''}</td><td>${day(d.at.slice(0, 10), false)}, ${d.at.slice(11)}<br><small>${who(d.by)}</small></td></tr>`;
@@ -5131,12 +5167,14 @@ function master(tab = 'products') {
 }
 const AGENTS = { document_reader: ['Document reader', 'Splits full-set scans and reads invoices, packing lists, bills of lading, permits and forwarder bills', 'Checks every field before it becomes a shipment'], order_reader: ['Order reader', 'Reads customer POs and courier labels that have no Excel or XML version', 'Confirms anything unmatched before stock is held'], sku_matcher: ['SKU matcher', 'Suggests our SKU for a name it has not seen', 'Confirms once, then the match is remembered'], reminder_writer: ['Reminder writer', 'Drafts payment reminders', 'Reads, edits and sends'], assistant: ['Assistant', 'Answers questions from live data, read only', 'Cannot post, approve or change anything'] };
 const NOT_THERE = 'No model runs here: the readings of the sample papers were prepared in advance, and nothing is sent anywhere.';
+const byKey = () => form('connect', H`<div class="fields" style="align-items:end">${field('Your API key', 'key', '', { req: 1, type: 'password', ph: 'sk-ant-…', secret: 1 })}${tick('keep', 'Remember it on this device', { style: 'padding-bottom:12px' })}<button class="btn ai">Connect to Claude</button></div><p class="soft">The key stays in this browser and goes to Anthropic only. It is not in this page and not on GitHub, so nobody else who opens this address can see or use it. Make a key for this demo in the <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a>, in a workspace with a low monthly limit.</p>`, { style: 'margin-top:16px' });
+const byCode = x => form('connect', H`<div class="fields" style="align-items:end">${x.relay.fixed ? '' : field('Address of the relay', 'url', x.relay.url, { req: 1, ph: 'https://…workers.dev' })}${field('Access code', 'code', '', { req: 1, type: 'password', secret: 1 })}<button class="btn ai">Connect to Claude</button></div><p class="soft">A small relay keeps the key of the owner and asks for this code. ${x.relay.fixed ? 'The owner of this demo has the code.' : 'Setting one up is free and takes a few minutes, see the readme of the playground.'}</p>`, { style: 'margin-top:16px' });
 function connection(may) {
-  const S = C.state, x = G.AI.st, on = !!x.mode, off = !S.ai.live, where = x.mode === 'claude' ? 'Claude works through your own claude.ai account, so there is no key and nothing to set up. Whoever opens this page uses their own account.' : 'The relay holds the API key and never shows it. This browser only keeps the access code.';
+  const S = C.state, x = G.AI.st, on = !!x.mode, off = !S.ai.live, where = { claude: 'Claude works through your own claude.ai account, so there is no key and nothing to set up. Whoever opens this page uses their own account.', relay: 'The relay holds the API key and never shows it. This browser only keeps the access code.', key: 'This browser asks Anthropic directly, with your API key and on your bill. Other people who open this address do not get the key.' }[x.mode];
   const head = off ? 'Every AI worker is switched off.' : !on ? 'Not connected: Claude is simulated here.' : x.proven ? `Connected: ${x.proven.by} answered at ${x.proven.at}.` : x.err ? 'Claude did not answer the last time.' : 'Claude is ready. Nobody has asked it anything yet.';
-  return H`<section class="panel ai"><div class="row between"><div style="flex:1 1 380px"><b>${head}</b> ${off ? 'Fixed readers and templates do the work. Scans have to be split by hand.' : on ? where : `${NOT_THERE} ${x.hosted ? 'This view cannot reach Claude. Open the page in claude.ai while signed in, and allow it to ask Claude.' : ''}`}</div><div class="row">${on && !off ? btn('test', 'Test the connection', { c: x.proven ? '' : 'ai' }) : ''}${x.mode === 'relay' ? btn('disconnect', 'Disconnect') : ''}${may ? btn('aiLive', S.ai.live ? 'Switch everything off' : 'Switch on again', { c: S.ai.live ? '' : 'ai' }) : ''}</div></div>
+  return H`<section class="panel ai"><div class="row between"><div style="flex:1 1 380px"><b>${head}</b> ${off ? 'Fixed readers and templates do the work. Scans have to be split by hand.' : on ? where : `${NOT_THERE} ${x.hosted ? 'This view cannot reach Claude. Open the page in claude.ai while signed in, and allow it to ask Claude.' : ''}`}</div><div class="row">${on && !off ? btn('test', 'Test the connection', { c: x.proven ? '' : 'ai' }) : ''}${['relay', 'key'].includes(x.mode) ? btn('disconnect', 'Disconnect') : ''}${may ? btn('aiLive', S.ai.live ? 'Switch everything off' : 'Switch on again', { c: S.ai.live ? '' : 'ai' }) : ''}</div></div>
 ${on && x.err ? H`<div style="margin-top:12px">${flag('warn', x.err)}</div>` : ''}${on && !x.images ? H`<div style="margin-top:12px">${flag('info', 'This view cannot send pictures, so the papers are still read by the simulation.')}</div>` : ''}
-${!on && !off && !x.hosted ? form('connect', H`${x.relay.fixed ? '' : field('Address of the relay', 'url', x.relay.url, { req: 1, ph: 'https://…workers.dev' })}${field('Access code', 'code', '', { req: 1, type: 'password' })}<button class="btn ai">Connect to Claude</button>`, { c: 'fields', style: 'align-items:end;margin-top:16px' }) : ''}${!on && !off && !x.hosted ? H`<p class="soft" style="margin-top:12px">A public page cannot hide an API key: the browser of every visitor would have to know it. So a small relay keeps the key, and asks for this code. ${x.relay.fixed ? 'The owner of this demo has the code.' : 'Setting one up is free and takes a few minutes, see the readme of the playground.'}</p>` : ''}</section>`;
+${!on && !off && !x.hosted ? (x.relay.fixed ? [byCode(x), byKey(x)] : [byKey(x), byCode(x)]).map((f, n) => n ? H`<details class="other"><summary>${x.relay.fixed ? 'Use an API key of your own instead' : 'Let other people try it without giving them your key'}</summary>${f}</details>` : f) : ''}</section>`;
 }
 function workers() {
   const S = C.state, may = can('admin'), runs = some('runs', T('runs').slice().reverse(), r => H`<tr><td>${day(r.at.slice(0, 10), false)}, ${r.at.slice(11)}</td><td>${AGENTS[r.agent][0]}</td><td>${r.what}</td><td><span class="chip ${isAi(r.by) ? 'ai' : ''}">${byWhom(r.by)}</span></td></tr>`);
@@ -5162,7 +5200,7 @@ const said = m => m.live ? H`<div class="say me">${m.q}</div><div class="say it"
 <small>${m.why ? `The word “${m.why}” chose the look-up: ${m.seen}. No AI was used.` : 'No rule fits this question. No AI was used.'}</small></div>`;
 function ask() {
   const on = live('assistant'), me = C.me().id, chat = G.ui.chat.filter(m => !m.u || m.u === me), views = Object.entries(G.Views.V);
-  return page('Ask the data', on ? 'Claude looks into the books of this page and answers. It can read every table your role may see, and change nothing.' : 'Answers come from the books on this page. Nothing can be changed from here.', H`<section class="panel ai">${form('ask', H`<label style="flex:1 1 280px">Your question<input name="q" maxlength="${on ? 1000 : 300}" required autocomplete="off"></label><button class="btn ai">Ask</button>`, { c: 'row', style: 'align-items:end' })}<div class="row" style="margin-top:12px">${(on ? TRY_LIVE : TRY).map(t => btn('ask', t, { c: 'sm', d: { q: t } }))}</div></section>${chat.length ? chat.slice().reverse().map(said) : H`<p class="empty">No questions yet.</p>`}
+  return page('Ask the data', on ? 'Claude looks into the books of this page and answers. It can read every table your role may see, and change nothing.' : 'Answers come from the books on this page. Nothing can be changed from here.', H`<section class="panel ai">${form('ask', H`<label style="flex:1 1 280px">Your question<input name="q" maxlength="${on ? 1000 : 300}" required autocomplete="off"></label><button class="btn ai">Ask</button>`, { c: 'row', style: 'align-items:end' })}<div class="row" style="margin-top:12px">${(on ? TRY_LIVE : TRY).map(t => btn('ask', t, { c: 'sm', d: { q: t } }))}</div>${on ? '' : joinUp()}</section>${chat.length ? chat.slice().reverse().map(said) : H`<p class="empty">No questions yet.</p>`}
 <details class="books"${chat.length ? '' : ' open'}><summary>How an answer is made</summary>${panel('', on ? H`<p><b>Claude ${G.AI.model('assistant')} answers, ${viaWhom()}.</b> With your question it gets an overview and a list of ${views.length} views that reach every table. It chooses what to look up. The page does the counting and adding, not the model. Under each answer you see what it looked into.</p><p>Every look-up only reads, and follows your role: whoever may not see cost or margin does not get it from Claude either. Ask in any language, and ask on: it remembers your last questions. The wording is Claude's, so check a figure before you act on it.</p>${table(['View', 'What it holds', ['Rows', 1]], views.map(([k, v]) => { let n; try { n = G.Views.rows(k).length; } catch { n = null; } return H`<tr><td>${k.replace(/_/g, ' ')}</td><td>${v[0]}</td><td class="num">${n === null ? H`<small>not for this role</small>` : num(n)}</td></tr>`; }))}` : H`<p><b>Not connected, so fixed rules and no AI.</b> A word in the question picks one of six look-ups. The look-up counts in the books of this page, so every number comes straight from them. Free wording, follow-up questions and combined questions do not work.</p><p><b>When connected: Claude ${G.AI.model('assistant')}.</b> It gets read-only views over every table, decides which ones it needs, may use several, and answers in the language of the question. No wording can make it post, approve or send anything. ${link('workers', 'Connect it under AI workers')}.</p>${table(['Words such as', 'Look-up'], G.Play.RULES.map(r => H`<tr><td>${r.words}</td><td>${r.seen}</td></tr>`))}`)}</details>`);
 }
 function hits(q) {
@@ -5575,7 +5613,7 @@ async function live(text, job, then, strip = true) {
     if (work !== w) return;   // stopped, or the playground was reset
     work = null; G.ui.busy = null;
     if (!(e instanceof G.AI.AiError)) { render(); throw e; }
-    render({ bad: `${e.message} Nothing was saved.${G.AI.st.mode ? '' : ' Claude cannot be reached from here, so the next try uses the simulation.'}` });
+    render({ bad: strip === 'test' ? e.message : `${e.message} Nothing was saved.${G.AI.st.mode ? '' : ' Claude cannot be reached from here, so the next try uses the simulation.'}` });
     return;
   }
   if (work !== w) return;
@@ -5602,9 +5640,9 @@ const LIVE = {
   },
   match: ({ item }) => { live(`Claude ${G.AI.model('sku_matcher')} compares “${item}” with our products`, signal => G.AI.match(item, signal), m => { (G.ui.told = G.ui.told || {})[C.low(item)] = m; ran('sku_matcher', item, m.by); save(); render(); }); return true; },
   ask: ({ q }) => { if (!G.AI.can('assistant')) return false; askLive(String(q).trim()); return true; },
-  test: () => { live('Claude is asked for one word', signal => G.AI.test(signal), r => render({ ok: `It works: ${r.by} answered.` })); return true; },
-  connect: ({ url, code }) => { try { G.AI.setRelay(url || G.AI.st.relay.url, code); } catch (e) { say({ bad: e.message }); return true; } return LIVE.test(); },
-  disconnect: () => { G.AI.dropRelay(); render({ ok: 'Disconnected. The access code is forgotten.' }); return true; },
+  test: () => { live('Claude is asked for one word', signal => G.AI.test(signal), r => render({ ok: `It works: ${r.by} answered. Now ask the data, or drop a paper from the sample tray.` }), 'test'); return true; },
+  connect: ({ url, code, key, keep }) => { try { key === undefined ? G.AI.setRelay(url || G.AI.st.relay.url, code) : G.AI.setKey(key, !!keep); } catch (e) { say({ bad: e.message }); return true; } return LIVE.test(); },
+  disconnect: () => { halt(); G.AI.disconnect(); render({ ok: 'Disconnected. This browser has forgotten the key and the code.' }); return true; },
   stop: () => { halt(); save(); render({ ok: 'Stopped. Nothing was changed.' }); return true; },
   reset: () => { halt(); return false; },
 };
@@ -5727,7 +5765,7 @@ function render(msg) {
   $('#main').dataset.at = k;
   hideTip();
   document.title = v.title === 'Today' ? 'Alkemal Core playground' : `${v.title}, Alkemal Core`;
-  $('#about').textContent = !G.AI.st.mode || !S().ai.live ? 'Reading by AI is simulated and nothing you type leaves this page.' : `Questions and papers go to Claude ${G.AI.st.mode === 'claude' ? 'through your own account' : 'through the relay of this demo'}, only when you press a button.`;
+  $('#about').textContent = !G.AI.st.mode || !S().ai.live ? 'Reading by AI is simulated and nothing you type leaves this page.' : `Questions and papers go to Claude ${{ claude: 'through your own account', key: 'with your own API key', relay: 'through the relay of this demo' }[G.AI.st.mode]}, only when you press a button.`;
   if (msg) say(msg);
   strip2();
   wire();
