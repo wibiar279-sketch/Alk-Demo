@@ -251,7 +251,10 @@ h1:focus{outline:0}.log a,p a,.flag a,.inline a{text-decoration:underline;text-u
 }
 @media(max-width:560px){.top .who select{max-width:154px;text-overflow:ellipsis}#search span{display:none}#search{flex:0 0 40px;padding:0;justify-content:center;border-radius:50%}}
 .own{display:block}.own input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}.own:has(input:focus-visible){outline:2px solid var(--act);outline-offset:2px}.own small{display:block}
-.paper.scan{padding:0;overflow:hidden;background:none;box-shadow:none}.paper.scan img{display:block;width:100%;height:auto;background:#fffefb;border-radius:6px;box-shadow:0 1px 2px #00000014,0 12px 34px #0000001f}.paper.scan img+img{margin-top:18px}
+.paper.scan{padding:0;overflow:hidden;background:none;box-shadow:none}.paper.scan img{display:block;width:100%;height:auto;background:#fffefb;border-radius:6px;box-shadow:0 1px 2px #00000014,0 12px 34px #0000001f}.paper.scan img+img{margin-top:18px}.paper.scan{cursor:zoom-in}.paper.scan.near{overflow:auto;cursor:zoom-out}.paper.scan.near img{width:200%;max-width:none}
+@media(min-width:900px){.cols>section:has(>.paper.stay){position:sticky;top:84px}.paper.scan.stay{max-height:calc(100vh - 104px);overflow:auto;border-radius:10px}}
+.upload{grid-template-columns:1fr;align-items:start}@media(min-width:760px){.upload{grid-template-columns:minmax(170px,1fr) minmax(0,2fr) auto}.upload .btn{margin-top:27px}}input[type=file]::file-selector-button{font:inherit;font-weight:500;color:inherit;background:var(--fill);border:0;border-radius:10px;padding:7px 14px;margin-right:12px;cursor:pointer}
+.typed>.fields{padding:12px 14px 14px;margin-top:10px;border-radius:14px;background:var(--sunk);grid-template-columns:repeat(auto-fit,minmax(min(100%,138px),1fr));gap:10px 12px;align-items:end}.typed .wide{grid-column:1/-1}.typed .tick{padding-bottom:12px}.typed+.btn{margin-top:10px}form[data-do=correct] h3{margin:20px 0 0}form[data-do=correct] label i{font-style:normal;color:var(--act)}
 .main .btn[data-act=ask]{white-space:normal;height:auto;text-align:left;max-width:100%}
 .say.it{max-width:min(76ch,100%)}.say .li{display:list-item;list-style:disc;margin-left:18px}.say .txt{min-height:1.5em}.how{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;margin-top:10px;white-space:normal}
 .msg.work{display:flex;gap:12px;align-items:center;background:var(--panel);color:inherit;box-shadow:var(--shade)}.msg.work span:nth-child(2){flex:1}.spin{width:18px;height:18px;border-radius:50%;border:2.5px solid var(--fill);border-top-color:var(--act);animation:spin .9s linear infinite;flex:none}@keyframes spin{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
@@ -3805,9 +3808,9 @@ function createShipment(h, lines) {
   if (old && old.st === 'received') return finalInvoice(old, h, lines);
   const s = add('ships', { ref: nextNo('SHP', null, 3), sup: h.sup, wh: h.wh, no: h.no, date: h.date, cur: h.cur, fx: rateFor(h.cur, h.date), extra: h.extra || 0, bl: h.bl || null, st: 'draft', cost: 'missing', on: null, prof: h.prof ? 1 : 0 });
   for (const l of lines) {
-    const a = T('alias').find(x => x.kind === 'supplier' && x.party === s.sup && low(x.v) === low(l.item)), n = packOf(l, a ? prod(a.p).ctn : null);
+    const a = T('alias').find(x => x.kind === 'supplier' && x.party === s.sup && low(x.v) === low(l.item)), p = l.p || (a ? a.p : null), n = packOf(l, p ? prod(p).ctn : null);
     if (!n.pack) throw new Rule('shipment.pack', `"${l.item}" is invoiced in cartons. Enter how many units are in one carton.`);
-    add('sl', { s: s.id, p: a ? a.p : null, item: l.item, uom: n.uom, uq: n.uq, pack: n.pack, up: n.up, inv: n.q, pk: l.packed ?? null, rec: null, fx: n.pr, b: l.batch || null, mfg: l.mfg || null, exp: l.exp || null, pc: 0, fc: 0, lc: 0, why: null });
+    add('sl', { s: s.id, p, item: l.item, uom: n.uom, uq: n.uq, pack: n.pack, up: n.up, inv: n.q, pk: l.packed ?? null, rec: null, fx: n.pr, b: l.batch || null, mfg: l.mfg || null, exp: l.exp || null, pc: 0, fc: 0, lc: 0, why: null });
   }
   if (old) {
     // The goods have not arrived yet: the final invoice takes over, with every bill and paper of the proforma.
@@ -4779,7 +4782,7 @@ function moveTo(d) {
 G.Core = { Rule, boot, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, addDays, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, decide,
-  platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, postingDate, isDay, many, plain, ownEstimate, refreshBooks, creditable, stake };
+  platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake };
 })(globalThis);
 </script>
 <script>
@@ -5042,7 +5045,56 @@ function mail(b, where) {
   if (!hit.length) no(other.length ? `This mail holds ${other.join(', ')}, which cannot be read here.` : "There is no paper in this mail. If it only says that an order is waiting, log in to the customer's portal, download the order there and upload that file.");
   return hit;
 }
-G.Files = { xlsx, zip, read, mail };
+
+// ---- a paper a person reads: the same fields Claude fills in, [name, label, type, needed]. The real system corrects with the same form ----
+const GOODS = [['item', 'Item', 'text', 1], ['qty', 'Quantity', 'whole', 1], ['uom', 'Counted in', 'uom'], ['pack_size', 'Units per carton', 'whole']];
+const FIELDS = {
+  commercial_invoice: { head: [['supplier_name', 'Supplier', 'text', 1], ['invoice_no', 'Invoice no.', 'text', 1], ['invoice_date', 'Invoice date', 'date', 1], ['currency', 'Currency', 'currency', 1], ['bl_no', 'Bill of lading', 'text'], ['total', 'Total of the invoice', 'cents'], ['is_proforma', 'Only a proforma so far', 'yes']], rows: { lines: ['Goods', [...GOODS, ['unit_price', 'Price', 'money', 1], ['amount', 'Amount', 'cents'], ['batch_no', 'Batch', 'text'], ['best_before', 'Best before', 'date']], 1], extra_charges: ['Freight, insurance or rounding on this invoice', [['text', 'Charge', 'text', 1], ['amount', 'Amount', 'cents', 1]]] } },
+  packing_list: { head: [['supplier', 'Supplier', 'text'], ['invoice_no', 'Invoice no.', 'text', 1]], rows: { lines: ['Goods', [...GOODS, ['batch_no', 'Batch', 'text'], ['mfg_date', 'Made on', 'date'], ['best_before', 'Best before', 'date']], 1] } },
+  freight_invoice: { head: [['forwarder_name', 'From', 'text', 1], ['invoice_no', 'Invoice no.', 'text', 1], ['invoice_date', 'Invoice date', 'date', 1], ['job_ref', 'Job or bill of lading', 'text'], ['shipment_reference', 'Supplier invoice it refers to', 'text'], ['gst_amount', 'GST SGD', 'cents'], ['total_sgd', 'Total SGD', 'cents', 1]], rows: { charges: ['Charges, without the GST above', [['text', 'Charge', 'text', 1], ['amount', 'Amount', 'cents', 1]]] } },
+  cargo_document: { head: [['type', 'Paper', 'cargo'], ['bl_no', 'Bill of lading', 'text'], ['permit_no', 'Permit', 'text'], ['importer', 'Importer', 'text'], ['cartons', 'Cartons', 'whole'], ['gst_amount', 'GST payable SGD', 'cents'], ['invoice_no', 'Supplier invoice', 'text'], ['batches', 'Batches, several with commas', 'list']], rows: {} },
+  customer_po: { head: [['customer_name', 'Customer', 'text', 1], ['po_no', 'PO no.', 'text', 1], ['po_date', 'PO date', 'date'], ['delivery_date', 'Delivery date', 'date'], ['ship_to', 'Deliver to', 'text'], ['ship_to_code', 'Their code of that place', 'text'], ['subtotal', 'Sum before GST', 'cents'], ['note', 'Note for the delivery', 'text']], rows: { lines: ['Goods', [...GOODS, ['code', 'Their code', 'text'], ['unit_price', 'Price', 'money'], ['min_expiry', 'Must last until', 'date'], ['is_free', 'Free', 'yes']], 1] } },
+};
+const CHOICES = { uom: [['unit', 'units'], ['carton', 'cartons']], cargo: [['bl', 'Bill of lading'], ['permit', 'Import permit']] };
+const EMPTY = { yes: false, list: [], uom: 'unit', cargo: 'bl' }, empty = f => Object.fromEntries(f.map(([k, , t]) => [k, t in EMPTY ? G.Core.clone(EMPTY[t]) : null]));
+const blank = kind => ({ ...empty(FIELDS[kind].head), ...Object.fromEntries(Object.keys(FIELDS[kind].rows).map(k => [k, []])) });
+/** One typed value in the shape the reader uses. What does not fit is asked again, never guessed. */
+function value([, label, type, needed], v, where) {
+  const C = G.Core, at = where ? `${where}, ${label.toLowerCase()}` : label, t = String(v ?? '').trim(), bad = why => no(`${at}: “${t}” is not ${why}. Nothing was saved.`);
+  if (type === 'yes') return !!t;
+  if (type === 'list') return t.split(',').map(x => x.trim()).filter(Boolean).slice(0, 50);
+  if (!t) { if (needed) no(`${at} is missing. Nothing was saved.`); return type in EMPTY ? EMPTY[type] : null; }
+  if (CHOICES[type]) return CHOICES[type].some(c => c[0] === t) ? t : bad('one of the choices');
+  if (type === 'date') return C.isDay(t) ? t : bad('a date');
+  if (type === 'currency') return C.CURRENCIES.includes(t) ? t : bad('a currency we have a rate for');
+  const bare = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t;
+  if (type === 'whole') { if (!/^\d{1,8}$/.test(bare)) bad('a whole number'); if (Number(bare) < 1) bad('more than zero'); return Number(bare); }
+  if (type === 'money') return /^\d{1,10}(\.\d{1,4})?$/.test(bare) ? bare : bad('a price like 4.20');
+  if (type === 'cents') return /^-?\d{1,10}(\.\d{1,2})?$/.test(bare) ? C.fixed(C.cents(bare), 2) : bad('an amount like 1250.00');
+  return t.slice(0, 200);
+}
+/** The form of a person back into a paper: [the paper, how many values differ from before]. */
+function correct(kind, now, f) {
+  const d = FIELDS[kind], C = G.Core, x = { ...now, unsure_fields: [] }; let n = 0;
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null) || (C.filled(a) && C.filled(b) && a !== true && b !== true && !Number.isNaN(Number(a)) && Number(a) === Number(b)), put = (o, was, k, v) => { if (!same((was || {})[k], v) && !(v === false && !(was || {})[k])) n++; o[k] = v; };
+  for (const c of d.head) put(x, now, c[0], value(c, (f.h || {})[c[0]]));
+  for (const [k, [title, cols, needed]] of Object.entries(d.rows)) {
+    const old = now[k] || []; x[k] = [];
+    Object.entries(f[k] || {}).forEach(([i, r]) => {
+      const was = old[i];
+      if (r.drop) { if (was) n++; return; }
+      if (!cols.some(([c, , t]) => t !== 'uom' && C.filled(r[c]))) { if (was) n++; return; }
+      const row = { ...(was || (k === 'lines' ? { code: null } : {})) };
+      for (const c of cols) put(row, was, c[0], value(c, r[c[0]], `${title.split(',')[0]}, row ${Number(i) + 1}`));
+      x[k].push(row);
+    });
+    if (needed && !x[k].length) no(`${title.split(',')[0]}: type at least one row. Nothing was saved.`);
+  }
+  if (kind === 'freight_invoice') x.gst_amount = x.gst_amount || '0.00';
+  if (kind === 'cargo_document' && !x.bl_no && !x.permit_no) no('Type the number of the bill of lading or of the permit. Nothing was saved.');
+  return [x, n];
+}
+G.Files = { xlsx, zip, read, mail, FIELDS, CHOICES, blank, correct };
 })(globalThis);
 </script>
 <script>
@@ -5470,7 +5522,7 @@ const num = n => Number(n).toLocaleString('en-US');
 const qty = l => l.uom === 'carton' ? H`${num(l.uq)} ctn<br><small>${num(l.q)} units</small>` : num(l.q);
 const link = (to, text) => H`<a href="#${to}">${text}</a>`;
 const fig = (v, t, c = '') => H`<div class="fig ${c}"><b>${v}</b><span>${t}</span></div>`;
-const table = (heads, rows, o = {}) => H`<div class="scroll" tabindex="0"><table>${heads && H`<thead><tr>${heads.map(x => { const [t, n] = Array.isArray(x) ? x : [x]; return H`<th class="${n ? 'num' : ''}">${t}</th>`; })}</tr></thead>`}<tbody>${rows.length ? rows : H`<tr><td colspan="${heads ? heads.length : 1}" class="empty">${o.empty || 'Nothing here.'}</td></tr>`}</tbody>${o.foot && H`<tfoot>${o.foot}</tfoot>`}</table></div>`;
+const table = (heads, rows, o = {}) => H`<div class="scroll" tabindex="0"><table>${heads && H`<thead><tr>${heads.map(x => { const [t, n] = Array.isArray(x) ? x : [x]; return H`<th class="${n ? 'num' : ''}">${t}</th>`; })}</tr></thead>`}<tbody ${o.id ? H`id="${o.id}"` : ''}>${rows.length ? rows : H`<tr><td colspan="${heads ? heads.length : 1}" class="empty">${o.empty || 'Nothing here.'}</td></tr>`}</tbody>${o.foot && H`<tfoot>${o.foot}</tfoot>`}</table></div>`;
 const panel = (title, body, c = '') => H`<section class="panel ${c}">${title && H`<h2>${title}</h2>`}${body}</section>`;
 const flag = (level, body, title) => H`<div class="flag ${{ stop: 'stop', info: 'info', ok: 'ok' }[level] || ''}">${title ? H`<div><b>${title}</b>${body}</div>` : body}</div>`;
 const form = (act, body, o = {}) => H`<form data-do="${act}" ${o.id !== undefined ? H`data-id="${o.id}"` : ''} class="${o.c || ''}" ${o.style ? H`style="${o.style}"` : ''} ${o.x || ''}>${body}</form>`;
@@ -5488,7 +5540,7 @@ const who = id => (T('users').find(u => u.id === id) || {}).name || 'The system'
 const some = (key, rows, draw, n = 25) => ({ rows: (G.ui.all[key] ? rows : rows.slice(0, n)).map(draw), more: rows.length > n && !G.ui.all[key] ? H`<div style="margin-top:12px">${btn('all', `Show all ${rows.length}`, { c: 'sm', d: { key } })}</div>` : '' });
 
 const KINDS = { shipment_set: 'Full set, one scan', commercial_invoice: 'Commercial invoice', packing_list: 'Packing list', freight_invoice: 'Forwarder bill', cargo_document: 'Bill of lading or permit', customer_po: 'Customer PO', order_form: 'Order form, Excel', redmart_orders: 'RedMart daily sheet', platform_orders: 'Platform order export', awb: 'Courier labels' };
-const CURRENCIES = ['INR', 'USD', 'MYR', 'CAD', 'SGD'];
+const CURRENCIES = C.CURRENCIES;
 const PRIVATE = ['awb', 'platform_orders'];
 const INBOUND = ['shipment_set', 'commercial_invoice', 'packing_list', 'freight_invoice', 'cargo_document'];
 // 'Claude' alone is the simulation. A real answer carries the name of the model that gave it.
@@ -5514,13 +5566,15 @@ function queue() {
 }
 
 // ---- documents -------------------------------------------------------------------------------------------
-const tray = (where, note) => { const l = Object.entries(G.Samples).filter(([, s]) => s.where === where), k = where === 'inbound' ? 'document_reader' : 'order_reader'; return H`<section class="panel"><div class="row between"><h2>Sample tray</h2><small>${live(k) ? `Claude ${G.AI.model(k)} reads the pages of scans and PDFs, ${viaWhom()}.` : note}</small></div>${live(k) || G.ui.busy ? '' : joinUp()}${G.ui.busy ? H`<p role="status">${G.ui.busy.text}</p><div class="bar"><i class="soft run"></i></div>${G.ui.busy.live ? btn('stop', 'Stop', { c: 'sm', style: 'margin-top:12px' }) : ''}` : H`<div class="tray">${l.map(([k, s]) => H`<button type="button" class="file" data-act="drop" data-key="${k}" ${T('docs').some(d => d.src === s.name) ? 'disabled' : ''}><b>${s.name}</b><small>${T('docs').some(d => d.src === s.name) ? 'Already in' : s.about}</small></button>`)}${live(k) || where === 'orders' ? H`<label class="file own"><input type="file" accept="${[where === 'orders' ? '.xlsx,.csv,.xml,.msg' : '.msg', live(k) ? 'image/*,application/pdf' : ''].filter(Boolean).join(',')}" data-own="${where}"><b>Your own ${where === 'orders' ? 'file' : 'paper'}</b><small>${where === 'orders' ? 'RedMart pickup list, Lazada or Shopee export, order form of an outlet, hotel portal XML, or the whole Outlook mail. Read in this browser, it goes nowhere.' : ''}${live(k) ? `${where === 'orders' ? ' ' : ''}A photo or a PDF, up to ${G.AI.PAGES} pages, is sent to Claude, so use one that is not confidential.` : ''}</small></label>` : ''}</div>`}</section>`; };
+const tray = (where, note) => { const l = Object.entries(G.Samples).filter(([, s]) => s.where === where), k = where === 'inbound' ? 'document_reader' : 'order_reader'; return H`<section class="panel"><div class="row between"><h2>Sample tray</h2><small>${live(k) ? `Claude ${G.AI.model(k)} reads the pages of scans and PDFs, ${viaWhom()}.` : note}</small></div>${live(k) || G.ui.busy ? '' : joinUp()}${G.ui.busy ? H`<p role="status">${G.ui.busy.text}</p><div class="bar"><i class="soft run"></i></div>${G.ui.busy.live ? btn('stop', 'Stop', { c: 'sm', style: 'margin-top:12px' }) : ''}` : H`<div class="tray">${l.map(([k, s]) => H`<button type="button" class="file" data-act="drop" data-key="${k}" ${T('docs').some(d => d.src === s.name) ? 'disabled' : ''}><b>${s.name}</b><small>${T('docs').some(d => d.src === s.name) ? 'Already in' : s.about}</small></button>`)}${where === 'orders' ? H`<label class="file own"><input type="file" accept=".xlsx,.csv,.xml,.msg,image/*,application/pdf" data-own="orders"><b>Your own file</b><small>RedMart pickup list, Lazada or Shopee export, order form of an outlet, hotel portal XML, or the whole Outlook mail. Read in this browser, it goes nowhere. ${live(k) ? `A photo or a PDF, up to ${G.AI.PAGES} pages, is sent to Claude, so use one that is not confidential.` : 'A PO as a PDF or photo opens beside a form, and you type what it says.'}</small></label>` : ''}</div>`}</section>`; };
+/** The same form as in the real system. Without Claude nobody reads a scan, so the page says who does. */
+const upload = () => G.ui.busy ? '' : form('upload', H`<h2>Upload supplier papers</h2><div class="fields upload"><label>Type<select name="kind">${options(INBOUND.map(k => [k, KINDS[k]]), 'commercial_invoice')}</select></label><label>Files, up to 10<input type="file" name="files" multiple required accept=".pdf,.msg,image/*"><small>PDF, photo or Outlook mail, 15 MB each. One type at a time.</small></label><button class="btn go">Upload and read</button></div><p class="soft" style="margin:12px 0 0">${live('document_reader') ? `Claude ${G.AI.model('document_reader')} reads up to ${G.AI.PAGES} pages at once and finds the type by itself. The pages are sent to Claude, so use papers that are not confidential.` : 'Claude is not connected, so you are the reader: the pages open beside a form and you type what they say. The files stay in this browser.'} No paper at all? <a class="text" href="#new-shipment">Type a shipment</a></p>`, { c: 'panel' });
 /** The pages a paper was read from, when there are any. */
 const scan = d => { const l = d.img ? G.Pages[d.img] || G.Own[d.img] || [] : [], [a, b] = String(d.pages || '').split('-').map(Number); return a ? l.slice(a - 1, b || a) : l; };
 const docRow = d => H`<tr data-href="document-${d.id}"><td>${link('document-' + d.id, d.name)}${d.parent && H`<span class="sku">from a full set, page ${d.pages}</span>`}</td><td>${KINDS[d.kind]}</td><td>${chip(d.st)}</td><td>${readBy(d)}</td><td>${d.owner ? link(d.owner.t + '-' + d.owner.id, d.owner.ref) : d.kind === 'freight_invoice' && d.st === 'confirmed' ? 'Cost of the month' : ''}</td><td>${day(d.at.slice(0, 10), false)}, ${d.at.slice(11)}<br><small>${who(d.by)}</small></td></tr>`;
 function documents() {
   const l = some('docs', T('docs').filter(d => INBOUND.includes(d.kind)).reverse(), docRow);
-  return page('Supplier documents', 'Drop in the original PDFs, one by one or the whole set in one scan. They are read, checked by arithmetic, and then confirmed by you.', H`${can('inbound.manage') && tray('inbound', 'In the real system you drop your own PDFs here. These ones are invented.')}${panel('', H`${table(['Document', 'Type', 'Status', 'Read by', 'Belongs to', 'Arrived'], l.rows, { empty: 'No documents yet.' })}${l.more}`)}`);
+  return page('Supplier documents', 'Drop in the original PDFs, one by one or the whole set in one scan. They are read, checked by arithmetic, and then confirmed by you.', H`${can('inbound.manage') && H`${upload()}${tray('inbound', 'Invented papers, to try it without a file of your own.')}`}${panel('', H`${table(['Document', 'Type', 'Status', 'Read by', 'Belongs to', 'Arrived'], l.rows, { empty: 'No documents yet.' })}${l.more}`)}`);
 }
 /** What the original looks like. Drawn from the same data, so the eye can compare. */
 function paper(d) {
@@ -5555,7 +5609,7 @@ function docForm(d) {
   if (d.st === 'confirmed') return panel('', H`<p>${d.owner ? H`Confirmed. It belongs to <b>${d.owner.ref}</b> and cannot be changed.` : 'Confirmed as a cost of the month.'}</p>${d.owner && link(d.owner.t + '-' + d.owner.id, 'Open it')}`);
   if (k === 'commercial_invoice' && can('inbound.manage')) {
     const sup = T('sup').find(s => C.low(s.name) === C.low(x.supplier_name)), pls = T('docs').filter(p => p.kind === 'packing_list' && p.st !== 'confirmed');
-    return form('toShipment', H`<h2>Confirm and create the shipment</h2><div class="fields">${sup ? select('Supplier', 'sup', T('sup').map(s => [s.id, s.name]), sup.id) : field('New supplier name', 'newsup', x.supplier_name, { req: 1 })}${field('Invoice no.', 'no', x.invoice_no, { req: 1 })}${field('Invoice date', 'date', x.invoice_date, { type: 'date', req: 1 })}${select('Currency', 'cur', CURRENCIES.map(c => [c, c]), x.currency)}${select('Arrives at', 'wh', T('wh').map(w => [w.id, `${w.code} ${w.name}`]), 1)}${C.waiting().length ? select('Final invoice of a proforma?', 'of', [...C.waiting().map(s => [s.id, `${s.ref}, proforma ${s.no}, ${get('sup', s.sup).name}`]), ['other', 'No, a separate delivery']], '', { blank: 'Not that I know' }) : ''}${field('Bill of lading', 'bl', x.bl_no || '')}${select('Packing list', 'pl', pls.map(p => [p.id, p.name]), (pls.find(p => p.x.invoice_no === x.invoice_no) || {}).id, { blank: 'None yet' })}${x.lines.map((l, n) => l.uom === 'carton' ? field(`Units per carton, ${l.item}`, `pack.${n}`, l.pack_size || '', { int: 1, ph: 'from the packing list' }) : '')}</div><button class="btn go" style="margin-top:16px">Create shipment</button>`, { id: d.id, c: 'panel' });
+    return form('toShipment', H`<h2>Confirm and create the shipment</h2><div class="fields">${sup ? select('Supplier', 'sup', T('sup').map(s => [s.id, s.name]), sup.id) : field('New supplier name', 'newsup', x.supplier_name, { req: 1 })}${field('Invoice no.', 'no', x.invoice_no, { req: 1 })}${field('Invoice date', 'date', x.invoice_date, { type: 'date', req: 1 })}${select('Currency', 'cur', CURRENCIES.map(c => [c, c]), x.currency)}${select('Arrives at', 'wh', T('wh').map(w => [w.id, `${w.code} ${w.name}`]), 1)}${ofProforma()}${field('Bill of lading', 'bl', x.bl_no || '')}${select('Packing list', 'pl', pls.map(p => [p.id, p.name]), (pls.find(p => p.x.invoice_no === x.invoice_no) || {}).id, { blank: 'None yet' })}${x.lines.map((l, n) => l.uom === 'carton' ? field(`Units per carton, ${l.item}`, `pack.${n}`, l.pack_size || '', { int: 1, ph: 'from the packing list' }) : '')}</div><button class="btn go" style="margin-top:16px">Create shipment</button>`, { id: d.id, c: 'panel' });
   }
   if (k === 'freight_invoice' && can('inbound.cost')) {
     const sp = C.billSplit(x), hit = T('ships').filter(s => s.st !== 'replaced').filter(s => (x.job_ref && C.low(s.bl) === C.low(x.job_ref)) || (x.shipment_reference && s.no === x.shipment_reference)).map(s => s.id), list = T('ships').filter(s => s.st !== 'replaced').reverse().slice(0, 6);
@@ -5572,12 +5626,23 @@ function docForm(d) {
   }
   return panel('', H`<p class="soft">${INBOUND.includes(k) ? 'The stock keeper confirms this paper.' : 'The order desk confirms this paper.'}</p>`);
 }
+const mayFix = d => can(!INBOUND.includes(d.kind) ? 'orders.manage' : d.kind === 'freight_invoice' ? 'inbound.cost' : 'inbound.manage');
+/** Type a paper, or put right what was read. The fields are those Claude fills in. */
+function fixForm(d) {
+  const f = G.Files.FIELDS[d.kind];
+  if (!f || d.st === 'confirmed' || !mayFix(d)) return '';
+  const one = (name, [k, label, type, needed], v, tag = '') => type === 'yes' ? H`<label class="tick"><input type="checkbox" name="${name}" value="1" ${v ? 'checked' : ''}> ${label}</label>` : H`<label class="${k === 'item' || k === 'text' ? 'wide' : ''}">${label}${needed ? H`<i title="Needed"> *</i>` : ''}${G.Files.CHOICES[type] || type === 'currency' ? H`<select name="${name}">${type === 'currency' ? options(CURRENCIES.map(c => [c, c]), v, '') : options(G.Files.CHOICES[type], v)}</select>` : H`<input name="${name}" value="${Array.isArray(v) ? v.join(', ') : v ?? ''}" ${type === 'date' ? H`type="date"` : ['money', 'cents'].includes(type) ? H`inputmode="decimal"` : type === 'whole' ? H`inputmode="numeric"` : ''} ${needed && !tag ? 'required' : ''}>`}</label>`;
+  const body = H`<div class="fields">${f.head.map(c => one(`h.${c[0]}`, c, d.x[c[0]]))}</div>${Object.entries(f.rows).map(([k, [title, cols]]) => H`<h3>${title}</h3><div id="fix-${k}" class="typed">${[...d.x[k], {}].map((r, n) => H`<div class="fields">${cols.map(c => one(`${k}.${n}.${c[0]}`, c, r[c[0]], 1))}${r[cols[0][0]] ? H`<label class="tick"><input type="checkbox" name="${k}.${n}.drop" value="1"> Remove</label>` : ''}</div>`)}</div><button type="button" class="btn sm" data-more="#fix-${k}">One more row</button>`)}<div style="margin-top:18px"><button class="btn go">${d.todo ? 'Save what I typed' : 'Save the right values'}</button></div>`;
+  return d.todo ? form('correct', H`<h2>Type what is on the paper</h2><p class="soft">Only what is printed. Fields with * are needed, the rest stays empty if the paper does not say it. Quantity x price and the total are checked when you save.</p>${body}`, { id: d.id, c: 'panel' }) : H`<section class="panel"><details><summary>${d.ai === 'Typed by hand' ? 'Something is wrong or missing' : 'Something was read wrong or is missing'}</summary><p class="soft">Compare with the original and change only what differs.</p>${form('correct', body, { id: d.id })}</details></section>`;
+}
+/** Nobody has looked inside this scan: a person says which pages hold what. */
+const partsForm = d => { const f = form('parts', H`${[0, 1, 2, 3, 4].map(n => H`<div class="fields" style="margin-top:8px">${select('Paper', `r.${n}.kind`, INBOUND.slice(1).map(k => [k, KINDS[k]]), '', { blank: '' })}${field('First page', `r.${n}.a`, '', { int: 1 })}${field('Last page', `r.${n}.b`, '', { int: 1 })}</div>`)}<button class="btn go" style="margin-top:16px">Take these papers out</button>`, { id: d.id }); return d.todo ? panel('Say which pages hold what', H`<p class="soft">${C.many(d.count, 'page')} in this scan.</p>${f}`) : H`<section class="panel"><details><summary>Something missing?</summary>${f}</details></section>`; };
 function documentPage(id) {
   const d = get('docs', id), inb = INBOUND.includes(d.kind);
   if (inb && !can('cost.view')) return page(d.name, 'Supplier papers show what we pay. Your role does not see them.', '');
   if (PRIVATE.includes(d.kind) && !['orders.manage', 'stock.move', 'admin'].some(can)) return page(d.name, 'This file shows where people live. Only the people who pack see it.', '');
   const parts = T('docs').filter(p => p.parent === d.id);
-  return page(d.name, KINDS[d.kind], H`<div class="cols"><section>${scan(d).length ? H`<div class="paper scan">${scan(d).map((p, n) => H`<img src="data:${p.type};base64,${p.data}" alt="The original, page ${n + 1}">`)}</div>` : d.img && isAi(d.ai) && !G.Pages[d.img] ? panel('The original', H`<p class="soft">Your own papers are not kept: this page forgets the picture when it closes. What was read from it is on the right.</p>`) : H`<div class="paper" role="img" aria-label="Original document">${paper(d)}</div>`}</section><section>${d.kind === 'shipment_set' ? H`${panel('Papers in this scan', H`${d.issues.map(i => flag(i.level, i.text))}${parts.length ? H`${table(null, parts.map(p => H`<tr data-href="document-${p.id}"><td>${link('document-' + p.id, KINDS[p.kind])}<span class="sku">page ${p.pages}</span></td><td>${chip(p.st)}</td></tr>`))}<p class="soft" style="margin-top:12px">Confirm the commercial invoice first. The other papers are then compared with it.</p>` : can('inbound.manage') ? H`<p>You say which page holds what, the offline reader does the rest.</p>${btn('split', 'Take the five papers out', { c: 'go', d: { id: d.id } })}` : ''}`, 'ai')}` : H`<div class="panel ai"><div class="row between"><h2>What was read</h2>${readBy(d)}</div>${d.issues.map(i => flag(i.level, i.text))}${d.x.note && flag('info', d.x.note, 'Note from the customer')}${readTable(d)}</div>${docForm(d)}`}</section></div>`, H`${chip(d.st)}${d.parent && H`<a class="btn sm" href="#document-${d.parent}">Whole scan</a>`}`);
+  return page(d.name, KINDS[d.kind], H`<div class="cols"><section>${scan(d).length ? H`<div class="paper scan ${d.st === 'confirmed' ? '' : 'stay'}" title="Click to enlarge">${scan(d).map((p, n) => H`<img src="data:${p.type};base64,${p.data}" alt="The original, page ${n + 1}">`)}</div>` : d.img && !G.Pages[d.img] ? panel('The original', H`<p class="soft">Your own papers are not kept: this page forgets the picture when it closes. ${d.todo ? 'Nobody has typed this one yet, so keep the original next to you or upload it again.' : 'What was read from it is on the right.'}</p>`) : H`<div class="paper" role="img" aria-label="Original document">${paper(d)}</div>`}</section><section>${d.kind === 'shipment_set' ? H`${panel('Papers in this scan', H`${d.issues.map(i => flag(i.level, i.text))}${parts.length ? H`${table(null, parts.map(p => H`<tr data-href="document-${p.id}"><td>${link('document-' + p.id, KINDS[p.kind])}<span class="sku">page ${p.pages}</span></td><td>${chip(p.st)}</td></tr>`))}<p class="soft" style="margin-top:12px">Confirm the commercial invoice first. The other papers are then compared with it.</p>` : d.todo ? H`<p>Nobody has looked inside this scan yet.</p>` : can('inbound.manage') ? H`<p>You say which page holds what, the offline reader does the rest.</p>${btn('split', 'Take the five papers out', { c: 'go', d: { id: d.id } })}` : ''}`, 'ai')}${d.count && can('inbound.manage') ? partsForm(d) : ''}` : d.todo ? fixForm(d) || panel('', H`<p class="soft">Nobody has typed this paper yet.</p>`) : H`<div class="panel ${d.ai === 'Typed by hand' ? '' : 'ai'}"><div class="row between"><h2>${d.ai === 'Typed by hand' ? 'What was typed' : 'What was read'}</h2>${readBy(d)}</div>${d.issues.map(i => flag(i.level, i.text))}${d.x.note && flag('info', d.x.note, 'Note from the customer')}${readTable(d)}</div>${fixForm(d)}${docForm(d)}`}</section></div>`, H`${chip(d.st)}${d.parent && H`<a class="btn sm" href="#document-${d.parent}">Whole scan</a>`}`);
 }
 
 /** Suggestions for a name we do not know: from Claude when it was asked, otherwise by similar wording. */
@@ -5587,7 +5652,13 @@ const askMatch = item => told(item) ? H`<small><span class="chip ai">${told(item
 // ---- shipments ------------------------------------------------------------------------------------------------
 function shipments() {
   const rows = T('ships').slice().reverse().map(s => H`<tr data-href="shipment-${s.id}"><td>${link('shipment-' + s.id, s.ref)}<span class="sku">${s.no}</span></td><td>${get('sup', s.sup).name}</td><td>${wh(s.wh).code}</td><td class="num">${num(sum(C.shipLines(s), l => l.rec ?? l.inv))}</td><td>${s.st === 'draft' ? H`<span class="chip warn">On its way</span>` : chip(s.st)}</td><td>${chip(s.cost)}</td><td>${day(s.on)}</td></tr>`);
-  return page('Shipments', 'One line per supplier invoice. Cost stays an estimate until the freight invoice is in.', panel('', table(['Shipment', 'Supplier', 'To', ['Units', 1], 'Status', 'Cost', 'Received'], rows)));
+  return page('Shipments', 'One line per supplier invoice. Cost stays an estimate until the freight invoice is in.', panel('', table(['Shipment', 'Supplier', 'To', ['Units', 1], 'Status', 'Cost', 'Received'], rows)), can('inbound.manage') && H`<a class="btn" href="#new-shipment">Type a shipment</a>`);
+}
+const ofProforma = () => C.waiting().length ? select('Final invoice of a proforma?', 'of', [...C.waiting().map(s => [s.id, `${s.ref}, proforma ${s.no}, ${get('sup', s.sup).name}`]), ['other', 'No, a separate delivery']], '', { blank: 'Not that I know' }) : '';
+function newShipment() {
+  if (!can('inbound.manage')) return page('Type a shipment', 'The stock keeper does this.', '');
+  const row = i => H`<tr><td><select name="l.${i}.p" aria-label="Product" class="goodsel">${options(products(), '', '')}</select></td><td><select name="l.${i}.uom" aria-label="Sold by" style="min-width:112px">${options([['unit', 'unit'], ['carton', 'carton']])}</select></td><td><input name="l.${i}.qty" inputmode="numeric" aria-label="Quantity"></td><td><input name="l.${i}.price" inputmode="decimal" aria-label="Price"></td><td><input name="l.${i}.b" aria-label="Batch"></td><td><input type="date" name="l.${i}.exp" aria-label="Best before"></td></tr>`;
+  return page('Type a shipment', 'For goods without a paper that can be read.', form('newShipment', H`<section class="panel"><div class="fields">${select('Supplier', 'sup', T('sup').map(s => [s.id, s.name]), '', { blank: 'A new one' })}${field('New supplier name', 'newsup', '', { ph: 'only for a new one' })}${field('Invoice no.', 'no', '', { req: 1 })}${field('Invoice date', 'date', C.state.today, { type: 'date', req: 1, max: C.state.today })}${select('Currency', 'cur', CURRENCIES.map(c => [c, c]))}${select('Arrives at', 'wh', T('wh').map(w => [w.id, `${w.code} ${w.name}`]), 1)}${field('Bill of lading, if any', 'bl')}${field('Freight or rounding on this invoice', 'extra', '', { dec: 1, ph: '0.00' })}${ofProforma()}</div>${tick('prof', 'Only a proforma so far', { style: 'margin-top:12px' })}</section><section class="panel">${table(['Product', 'Sold by', 'Quantity', 'Price', 'Batch', 'Best before'], [0, 1, 2].map(row), { id: 'goods' })}<div class="row" style="margin-top:14px"><button type="button" class="btn sm" data-more="#goods">One more row</button><button class="btn go push">Create shipment</button></div></section>`));
 }
 function shipmentPage(id) {
   const s = get('ships', id), ls = C.shipLines(s), draft = s.st === 'draft', cost = can('cost.view'), may = can('inbound.manage'), f = C.freightOf(s), units = sum(ls, C.unitsOf), open = ls.filter(l => !l.p), cl = T('claims').filter(c => c.s === s.id), ck = C.shipmentChecks(s), docs = T('docs').filter(d => d.owner && d.owner.t === 'shipment' && d.owner.id === s.id);
@@ -5650,7 +5721,7 @@ const orderValue = o => sum(C.linesOf(o), C.lineAmount);
 const ORDER = { review: 'To check', reserved: 'Stock held', shipped: 'Handed over', invoiced: 'Invoiced', cancelled: 'Cancelled' };
 function orders(st) {
   const may = can('orders.manage'), docs = T('docs').filter(d => !INBOUND.includes(d.kind) && d.st !== 'confirmed'), pick = may && ['review', 'reserved'].includes(st), l = some('orders' + (st || ''), T('orders').filter(o => !st || o.st === st).slice().reverse(), o => { const c = cust(o.c), i = o.inv && T('inv').find(x => x.id === o.inv); return H`<tr data-href="order-${o.id}">${pick && H`<td>${C.isPlatform(c) && H`<input type="checkbox" class="pick" name="ids[]" value="${o.id}" aria-label="Select ${o.po}">`}</td>`}<td>${link('order-' + o.id, o.po)}<span class="sku">${o.ref}</span></td><td>${c.name}${o.out && H`<br><small>${get('outlet', o.out).name}</small>`}</td><td>${day(o.on, false)}</td><td>${wh(o.w).code}</td><td class="num">${num(sum(C.linesOf(o), l => l.q))}</td><td class="num">${show(orderValue(o))}</td><td>${chip(o.st)}${i && o.st === 'reserved' ? H` ${chip(i.st)}` : ''}</td></tr>`; });
-  return page('Orders', 'Every order lands here: a PO, a portal file, the RedMart sheet, a platform export or typed in.', H`${may && tray('orders', 'In the real system you drop your own files here. These ones are invented.')}${docs.length ? panel('Read, not yet an order', table(null, docs.map(d => H`<tr data-href="document-${d.id}"><td>${link('document-' + d.id, d.name)}</td><td>${KINDS[d.kind]}</td><td class="num">${chip(d.st)}</td></tr>`)), 'ai') : ''}
+  return page('Orders', 'Every order lands here: a PO, a portal file, the RedMart sheet, a platform export or typed in.', H`${may && tray('orders', 'Invented files, and a place for your own.')}${docs.length ? panel('Read, not yet an order', table(null, docs.map(d => H`<tr data-href="document-${d.id}"><td>${link('document-' + d.id, d.name)}</td><td>${KINDS[d.kind]}</td><td class="num">${chip(d.st)}</td></tr>`)), 'ai') : ''}
 <nav class="tabs" aria-label="Status"><a href="#orders" ${st ? '' : H`aria-current="page"`}>All</a>${Object.entries(ORDER).map(([k, v]) => H`<a href="#orders-${k}" ${st === k ? H`aria-current="page"` : ''}>${v} ${T('orders').filter(o => o.st === k).length}</a>`)}</nav>
 ${form('batch', panel('', H`${table([...(pick ? [H`<input type="checkbox" data-check-all=".pick" aria-label="Select all platform orders">`] : []), 'Order', 'Customer', 'Date', 'From', ['Units', 1], ['Value SGD', 1], 'Status'], l.rows, { empty: 'No orders here.' })}${l.more}${pick && l.rows.length ? H`<button class="btn go" name="how" value="${st === 'review' ? 'reserve' : 'ship'}" style="margin-top:14px">${st === 'review' ? 'Hold stock for selected platform orders' : 'Selected platform orders are handed over'}</button>` : ''}`))}`, may && H`<a class="btn" href="#new-order">Type an order</a>`);
 }
@@ -5815,7 +5886,7 @@ function find(q) {
 }
 
 G.UI = { rich, looked, H, page, panel, flag, btn, table, chip, link, form, esc, fig, num, expiry, icon, some, hits, label, who, INBOUND, KINDS, AGENTS, STAGE, queue,
-  screens: { documents, document: documentPage, shipments, shipment: shipmentPage, stock, product: productPage, transfers, transfer: transferPage, counts, count: countPage, orders, order: orderPage, 'new-order': newOrder, invoices, invoice: invoicePage, approvals, platform, debtors, debtor: debtorPage, reminder: reminderPage, close, master, workers, rules, log, ask, find } };
+  screens: { documents, document: documentPage, shipments, shipment: shipmentPage, 'new-shipment': newShipment, stock, product: productPage, transfers, transfer: transferPage, counts, count: countPage, orders, order: orderPage, 'new-order': newOrder, invoices, invoice: invoicePage, approvals, platform, debtors, debtor: debtorPage, reminder: reminderPage, close, master, workers, rules, log, ask, find } };
 })(globalThis);
 </script>
 <script>
@@ -5988,11 +6059,18 @@ G.Samples = {
 const aiOn = k => C.state.ai.live && C.state.ai.on[k];
 const reader = k => k ? (aiOn(k) ? 'Claude' : 'Offline reader') : null;
 const ran = (agent, what, by) => add('runs', { at: C.stamp(), agent, what, by });
-const newDoc = (kind, name, x, ai, more = {}) => { const issues = kind === 'shipment_set' ? [] : C.check(kind, x); return add('docs', { kind, name, x, by: C.state.user, at: C.stamp(), ai, src: name, issues, st: issues.some(i => i.level === 'warn') ? 'needs_review' : 'read', owner: null, parent: null, pages: null, ...more }); };
+const newDoc = (kind, name, x, ai, more = {}) => { const issues = kind === 'shipment_set' || more.todo ? [] : C.check(kind, x); return add('docs', { kind, name, x, by: C.state.user, at: C.stamp(), ai, src: name, issues, st: issues.some(i => i.level === 'warn') ? 'needs_review' : 'read', owner: null, parent: null, pages: null, ...more }); };
 const PART = (k, x) => ({ commercial_invoice: x.is_proforma ? `proforma ${x.invoice_no}` : 'invoice', packing_list: 'packing list', cargo_document: x.type === 'permit' ? 'permit' : 'bill of lading', freight_invoice: 'forwarder bill', customer_po: 'PO', awb: 'labels' }[k]);
 const splitSet = (d, parts = (SETS[d.img] || SET).map(([kind, pages, x]) => ({ kind, pages, x: C.clone(x) }))) => { parts.forEach(p => newDoc(p.kind, `${d.name.replace(/\.[^.]*$/, '')}, ${PART(p.kind, p.x)}`, p.x, d.ai, { parent: d.id, pages: p.pages, src: null, img: d.img })); d.issues = []; d.st = 'confirmed'; };
 const claim = (d, t, o, ref) => { d.st = 'confirmed'; d.owner = { t, id: o.id, ref: ref || o.ref }; };
 const n = v => cents(v || 0);
+/** The supplier that was chosen, or a new one. The same name twice is one supplier. */
+const supplier = i => {
+  if (Number(i.sup)) return Number(i.sup);
+  if (!C.filled(i.newsup)) throw new C.Rule('supplier', 'Choose the supplier.');
+  return (T('sup').find(s => C.low(s.name) === C.low(i.newsup)) || add('sup', { name: i.newsup.trim(), cur: i.cur })).id;
+};
+const unread = (kind, name, more) => Object.assign(newDoc(kind, name, kind === 'shipment_set' ? { parts: more.count } : G.Files.blank(kind), 'Not read yet', { ...more, todo: 1 }), { st: 'needs_review' });
 
 // ---- actions -------------------------------------------------------------------------------------------
 const billOf = i => {
@@ -6028,12 +6106,57 @@ const A = {
     C.audit(`${s.name} arrived and was read`, `document-${d.id}`);
     return { go: `document-${d.id}` };
   },
+  /** Papers of the visitor that nobody has read: the picture is there, a person types. list: [{ name, kind, img, pages }] */
+  papers({ where, list }) {
+    need(where === 'inbound' ? 'inbound.manage' : 'orders.manage');
+    const l = list.map(p => { const d = unread(p.kind, p.name, { img: p.img, src: p.name, count: p.pages }); C.audit(`${p.name} arrived`, `document-${d.id}`); return d; });
+    return l.length === 1 ? { go: `document-${l[0].id}` } : { ok: `${C.many(l.length, 'file')} uploaded. Open each one and type what it says.`, go: where === 'inbound' ? 'documents' : 'orders' };
+  },
+  /** Which pages hold what, said by a person. */
+  parts(i) {
+    need('inbound.manage');
+    const d = get('docs', i.id), l = Object.values(i.r || {}).map((r, n) => {
+      if (![r.kind, r.a, r.b].some(C.filled)) return null;
+      const a = C.int(r.a), b = C.int(r.b) || a;
+      if (!r.kind || !a) throw new C.Rule('parts', `Row ${n + 1} needs a paper and its first page. Nothing was saved.`);
+      if (b < a || b > d.count) throw new C.Rule('parts', `Row ${n + 1}: this scan has ${C.many(d.count, 'page')}. Nothing was saved.`);
+      return { kind: r.kind, pages: a === b ? String(a) : `${a}-${b}` };
+    }).filter(Boolean);
+    if (!l.length) throw new C.Rule('parts', 'Say which pages hold which paper.');
+    l.forEach(p => unread(p.kind, `${d.name.replace(/\.[^.]*$/, '')}, page ${p.pages}`, { parent: d.id, pages: p.pages, img: d.img }));
+    d.issues = []; d.st = 'confirmed'; delete d.todo;
+    C.audit(`${C.many(l.length, 'paper')} taken out of ${d.name}`, `document-${d.id}`);
+    return { ok: `${C.many(l.length, 'paper')} taken out of this scan. Open each one and type what it says.` };
+  },
+  /** What a person typed, or put right. */
+  correct(i) {
+    const d = get('docs', i.id);
+    need(!U.INBOUND.includes(d.kind) ? 'orders.manage' : d.kind === 'freight_invoice' ? 'inbound.cost' : 'inbound.manage');
+    if (d.st === 'confirmed') throw new C.Rule('document.confirmed', 'This paper is confirmed and cannot be changed.');
+    const [x, n] = G.Files.correct(d.kind, d.x, i), first = d.todo;
+    d.x = x; d.issues = C.check(d.kind, x); d.st = d.issues.some(p => p.level === 'warn') ? 'needs_review' : 'read';
+    if (first) { delete d.todo; d.ai = 'Typed by hand'; }
+    C.audit(first ? `${d.name} was typed in` : `${d.name}: ${C.many(n, 'value')} corrected`, `document-${d.id}`);
+    return { ok: first ? `Saved. Compare it with the original once more${d.kind === 'packing_list' ? '.' : ', then confirm it below.'}` : n ? `${n === 1 ? '1 value differs' : `${n} values differ`} from what was read. Saved.` : 'Checked. Everything was read right.' };
+  },
+  /** Goods without a paper that can be read. */
+  newShipment(i) {
+    need('inbound.manage');
+    if (!C.isDay(i.date) || i.date > C.state.today || i.date <= '2020-01-01') throw new C.Rule('shipment.date', 'The invoice date must be a day up to today.');
+    if (!C.filled(i.no)) throw new C.Rule('shipment.number', 'Enter the invoice number.');
+    const lines = Object.entries(i.l || {}).filter(([, l]) => ['p', 'qty', 'price', 'b', 'exp'].some(k => C.filled(l[k]))).map(([k, l]) => {
+      if (!['p', 'qty', 'price'].every(f => C.filled(l[f])) || !C.int(l.qty) || cost(l.price) <= 0) throw new C.Rule('shipment.line', `Line ${Number(k) + 1} is not complete. It needs a product, a quantity and a price. Nothing was saved.`);
+      return { p: Number(l.p), item: prod(l.p).name, uom: l.uom, qty: l.qty, uom_price: l.price, batch: l.b || null, exp: l.exp || null };
+    });
+    if (!lines.length) throw new C.Rule('shipment.line', 'Enter at least one product. Nothing was saved.');
+    const s = C.createShipment({ sup: supplier(i), wh: Number(i.wh), no: i.no.trim(), date: i.date, cur: i.cur, bl: i.bl, extra: cost(i.extra || 0), prof: i.prof === '1', of: i.of }, lines);
+    return s.st === 'received' ? { ok: `${s.ref} now has its final invoice. The stock stays as it is.`, go: `shipment-${s.id}` } : { ok: `Shipment ${s.ref} is ready. Check the goods, then receive.`, go: `shipment-${s.id}` };
+  },
   split({ id }) { need('inbound.manage'); const d = get('docs', id); splitSet(d); return { ok: 'Five papers taken out.', go: `document-${d.id}` }; },
   toShipment(i) {
     need('inbound.manage');
     const d = get('docs', i.id), pl = i.pl ? get('docs', i.pl) : null, rows = pl ? pl.x.lines : [];
-    let sup = Number(i.sup);
-    if (!sup) { if (!C.filled(i.newsup)) throw new C.Rule('supplier', 'Choose the supplier.'); sup = add('sup', { name: i.newsup.trim(), cur: i.cur }).id; }
+    const sup = supplier(i);
     const lines = d.x.lines.map((l, k) => {
       const p = rows.find(r => C.low(r.item) === C.low(l.item)) || (rows.length === d.x.lines.length ? rows[k] : null);
       // Invoice in cartons, packing list in pieces: the two together give the carton size.
@@ -6267,7 +6390,7 @@ function begin(text) {
 }
 const strip2 = () => { const box = $('#say'); if (work && work.strip && box && !box.children.length) box.innerHTML = H`<div class="msg work" role="status"><span class="spin" aria-hidden="true"></span><span>${work.text}</span>${btn('stop', 'Stop', { c: 'sm' })}</div>`.raw; };
 /** Asks Claude, then acts. When the visitor has walked on, the page he is on stays as it is. */
-async function live(text, job, then, strip = true) {
+async function live(text, job, then, strip = true, lost = null) {
   const w = begin(text), from = location.hash;
   if (!w) return;
   w.strip = strip; render(); strip2();
@@ -6276,6 +6399,7 @@ async function live(text, job, then, strip = true) {
     if (work !== w) return;   // stopped, or the playground was reset
     work = null; G.ui.busy = null;
     if (!(e instanceof G.AI.AiError)) { render(); throw e; }
+    if (lost) { lost(e.message, location.hash === from); return; }
     render({ bad: strip === 'test' ? e.message : `${e.message} Nothing was saved.${G.AI.st.mode ? '' : ' Claude cannot be reached from here, so the next try uses the simulation.'}` });
     return;
   }
@@ -6285,13 +6409,13 @@ async function live(text, job, then, strip = true) {
 }
 const finish = (name, data, here, done) => { if (here) { if (!run(name, data)) render(); return; } try { attempt(name, data); save(); say({ ok: done }); } catch (e) { if (!(e instanceof C.Rule)) throw e; say({ bad: e.message }); } };
 const permit = (who, f) => { try { need(who); f(); } catch (e) { if (!(e instanceof C.Rule)) throw e; say({ bad: e.message }); } };
-function readLive(where, name, pages, data) {
+function readLive(where, name, pages, data, lost) {
   const k = where === 'inbound' ? 'document_reader' : 'order_reader';
   permit(where === 'inbound' ? 'inbound.manage' : 'orders.manage', () => {
     if (work) { begin(); return; }
     const text = `Claude ${G.AI.model(k)} is reading ${name}, ${pages.length} ${pages.length === 1 ? 'page' : 'pages'}`;
     G.ui.busy = { text, live: 1 };
-    live(text, signal => G.AI.read(where, pages, signal), (read, here) => finish('drop', { ...data, read }, here, `${name} was read. It waits under ${where === 'inbound' ? 'Documents' : 'Orders'}.`), false);
+    live(text, signal => G.AI.read(where, pages, signal), (read, here) => finish('drop', { ...data, read }, here, `${name} was read. It waits under ${where === 'inbound' ? 'Documents' : 'Orders'}.`), false, lost);
   });
 }
 const LIVE = {
@@ -6338,33 +6462,47 @@ const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/', SIDE = 1
 const picture = (w, h, paint) => { const k = Math.min(1, SIDE / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); return Promise.resolve(paint(x, c, k)).then(() => ({ type: 'image/jpeg', data: c.toDataURL('image/jpeg', .8).split(',')[1] })); };
 async function pagesOf(file) {
   if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) { const b = await createImageBitmap(file); return [await picture(b.width, b.height, (x, c) => x.drawImage(b, 0, 0, c.width, c.height))]; }
-  const lib = await import(`${PDFJS}pdf.min.mjs`);
-  if (!globalThis.pdfjsWorker) globalThis.pdfjsWorker = await import(`${PDFJS}pdf.worker.min.mjs`);   // on this page, because a frame may not start a worker from elsewhere
+  let lib;
+  try { lib = await import(`${PDFJS}pdf.min.mjs`); globalThis.pdfjsWorker = globalThis.pdfjsWorker || await import(`${PDFJS}pdf.worker.min.mjs`); } catch { throw new G.AI.AiError('offline', 'The part that opens a PDF could not be loaded from cdn.jsdelivr.net. Check the internet connection, or use a photo of the page.'); }   // on this page, because a frame may not start a worker from elsewhere
   const pdf = await lib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise, out = [];
   if (pdf.numPages > MAX) throw new G.AI.AiError('too_large', `This PDF has ${pdf.numPages} pages. ${MAX} is the most here. Split it, or send the part you need.`);
   for (let n = 1; n <= pdf.numPages; n++) { const p = await pdf.getPage(n), v = p.getViewport({ scale: 3 }); out.push(await picture(v.width, v.height, (x, c, k) => p.render({ canvasContext: x, viewport: p.getViewport({ scale: 3 * k }) }).promise)); }
   return out;
 }
-async function own(where, file) {
-  if (!file || work) { if (work) begin(); return; }
-  let l = [{ name: file.name, file }];
-  if (/\.msg$/i.test(file.name)) {
-    try { l = G.Files.mail(new Uint8Array(await file.arrayBuffer()), where).map(f => ({ name: f.name, file: new File([f.bytes], f.name, { type: /\.pdf$/i.test(f.name) ? 'application/pdf' : '' }) })); } catch (e) { say({ bad: e instanceof C.Rule ? e.message : 'This mail could not be opened.' }); return; }
+/** Files of the visitor. One that cannot be taken does not stop the others, and is named. kind: what the visitor says it is. */
+async function own(where, files, kind = 'customer_po') {
+  if (work || !files.length) { if (work) begin(); return; }
+  if (files.length > 10) { say({ bad: `${files.length} files are too many at once. Take up to 10.` }); return; }
+  const inb = where === 'inbound', l = [], scans = [], not = [], why = e => e instanceof C.Rule || e instanceof G.AI.AiError ? e.message : 'this file could not be opened.', able = G.AI.can(inb ? 'document_reader' : 'order_reader');
+  const end = () => { if (not.length) { say({ ok: $('#say .msg:not(.bad)')?.textContent, bad: not.join(' ') }); $('#say')?.scrollIntoView({ block: 'nearest' }); } };
+  for (const file of files) {
+    if (file.size > 15 * 1048576) { not.push(`${file.name}: more than 15 MB.`); continue; }
+    if (!/\.msg$/i.test(file.name)) { l.push({ name: file.name, file }); continue; }
+    try { G.Files.mail(new Uint8Array(await file.arrayBuffer()), where).forEach(f => l.push({ name: f.name, file: new File([f.bytes], f.name, { type: /\.pdf$/i.test(f.name) ? 'application/pdf' : '' }) })); } catch (e) { not.push(`${file.name}: ${why(e)}`); }
   }
-  // What has rows or named fields is read by fixed rules. Only a picture of a page needs Claude.
-  const data = l.filter(f => /\.(xlsx|xlsm|xls|csv|txt|xml)$/i.test(f.name)), scans = l.filter(f => !data.includes(f)), odd = scans.find(f => !/^image\//.test(f.file.type) && f.file.type !== 'application/pdf' && !/\.(pdf|jpe?g|png|webp|gif|bmp|heic|avif)$/i.test(f.name)), able = G.AI.can(where === 'inbound' ? 'document_reader' : 'order_reader');
-  if (odd) { say({ bad: `${odd.name} cannot be read here. ${/\.(docx?|odt|rtf)$/i.test(odd.name) ? 'Save it as a PDF first.' : /\.eml$/i.test(odd.name) ? 'Save the attachment out of the mail, or drop the mail from Outlook as .msg.' : 'A PDF, a photo, an Excel or CSV file, an XML from a portal and an Outlook mail (.msg) can be read.'}` }); return; }
-  if (data.length && where !== 'orders') { say({ bad: 'Supplier papers are read from a PDF or a photo. Order files in Excel belong under Orders.' }); return; }
-  for (const f of data) {
-    let r; try { r = await G.Files.read(new Uint8Array(await f.file.arrayBuffer()), f.name); } catch (e) { say({ bad: e instanceof C.Rule ? e.message : 'This file could not be opened.' }); return; }
-    if (!run('dropFile', { name: f.name.slice(0, 80), ...r })) return;
+  // What has rows or named fields is read by fixed rules. A picture of a page needs Claude, or a person.
+  for (const f of l) {
+    if (/\.(xlsx|xlsm|xls|csv|txt|xml)$/i.test(f.name)) {
+      if (inb) { not.push(`${f.name}: supplier papers come as a PDF or a photo. Order files in Excel belong under Orders.`); continue; }
+      let r; try { r = await G.Files.read(new Uint8Array(await f.file.arrayBuffer()), f.name); } catch (e) { not.push(`${f.name}: ${why(e)}`); continue; }
+      if (!run('dropFile', { name: f.name.slice(0, 80), ...r })) return;
+    } else if (/^image\//.test(f.file.type) || f.file.type === 'application/pdf' || /\.(pdf|jpe?g|png|webp|gif|bmp|heic|avif)$/i.test(f.name)) scans.push(f);
+    else not.push(`${f.name} cannot be read here. ${/\.(docx?|odt|rtf)$/i.test(f.name) ? 'Save it as a PDF first.' : /\.eml$/i.test(f.name) ? 'Save the attachment out of the mail, or drop the mail from Outlook as .msg.' : `A PDF, a photo${inb ? '' : ', an Excel or CSV file, an XML from a portal'} and an Outlook mail (.msg) can be read.`}`);
   }
-  if (!scans.length) return;
-  if (!able) { say({ [data.length ? 'ok' : 'bad']: data.length ? `${scans.map(f => f.name).join(', ')} in the same mail is a PDF. That one needs Claude, see AI workers.` : 'A photo or a PDF needs Claude. Connect it first, see AI workers.' }); return; }
-  let pages = [];
-  try { for (const f of scans) pages.push(...await pagesOf(f.file)); if (pages.length > MAX) throw new G.AI.AiError('too_large', `These papers have ${pages.length} pages together. ${MAX} is the most here.`); } catch (e) { say({ bad: e instanceof G.AI.AiError ? e.message : 'This file could not be opened. Try a PDF, a JPG or a PNG.' }); return; }
-  const img = `own-${Date.now()}`, name = scans[0].name.slice(0, 80); G.Own[img] = pages;
-  readLive(where, name, pages, { own: { name, where, img } });
+  if (!scans.length) { end(); return; }
+  try { need(inb ? 'inbound.manage' : 'orders.manage'); } catch (e) { say({ bad: e.message }); return; }
+  const w = begin(`opening ${scans[0].name}`), from = location.hash, got = [];
+  G.ui.busy = { text: `Opening ${scans.length === 1 ? scans[0].name : `${scans.length} files`}` }; render();
+  for (const f of scans) { try { got.push({ name: f.name.slice(0, 80), pages: await pagesOf(f.file) }); } catch (e) { not.push(`${f.name}: ${why(e)}`); } if (work !== w) return; }
+  work = null; G.ui.busy = null;
+  if (location.hash !== from) { render(); say({ bad: 'You left the page before the files were open. Upload them again.' }); return; }
+  if (!got.length) { render(); end(); return; }
+  const at = Date.now(), all = got.flatMap(f => f.pages);
+  const byHand = here => { got.forEach((f, n) => { G.Own[`own-${at}-${n}`] = f.pages; }); return finish('papers', { where, list: got.map((f, n) => ({ name: f.name, kind, img: `own-${at}-${n}`, pages: f.pages.length })) }, here, `${got[0].name} waits under ${inb ? 'Documents' : 'Orders'}.`); }, tell = text => setTimeout(() => { say({ ok: $('#say .msg:not(.bad)')?.textContent, bad: text }); $('#say')?.scrollIntoView({ block: 'nearest' }); }, 60);
+  if (able && all.length <= MAX) { const img = `own-${at}`, name = got.length > 1 ? `${got[0].name} and ${got.length - 1} more` : got[0].name; G.Own[img] = all; readLive(where, name, all, { own: { name, where, img } }, (why, here) => { delete G.Own[img]; byHand(here); tell(`${why} The pages are kept, so you can type what they say.`); }); return; }
+  if (able) { render(); say({ bad: `These papers have ${all.length} pages together. ${MAX} is the most Claude reads at once here. Upload them one by one.` }); return; }
+  byHand(true);
+  if (not.length) tell(not.join(' '));
 }
 function overdue(id) {
   const c = cust(id), all = C.openInvoices(c.id), due = C.remindersDue().find(x => x.c.id === c.id), said = T('prom').find(p => p.c === c.id && C.promise(p) === 'open');
@@ -6414,7 +6552,7 @@ ${panel('Is everything still in balance?', (() => { const bad = C.integrity(), d
 // ---- frame ---------------------------------------------------------------------------------------------------
 const NAV = [['', [['today', 'Today'], ['ask', 'Ask the data']]], ['Inbound', [['documents', 'Documents', 'cost.view', 'docs'], ['shipments', 'Shipments', null, 'ships']]], ['Inventory', [['stock', 'Stock'], ['inventory', 'Stock report'], ['transfers', 'Transfers'], ['counts', 'Counts and write-offs']]], ['Orders', [['orders', 'Orders', null, 'orders'], ['invoices', 'Invoices'], ['platform', 'Platform month']]], ['Decide', [['approvals', 'Approvals', null, 'appr']]], ['Finance', [['debtors', 'Debtors'], ['journal', 'Journal', 'margin.view'], ['close', 'Month-end and Tally']]], ['Setup', [['master', 'Master data'], ['workers', 'AI workers'], ['rules', 'Settings', 'admin'], ['log', 'Activity']]], ['Playground', [['tour', 'Guided tour'], ['clock', 'Clock and reset']]]];
 const ICON = { inventory: 'reports' };
-const PARENT = { document: 'documents', shipment: 'shipments', product: 'stock', transfer: 'transfers', count: 'counts', order: 'orders', 'new-order': 'orders', invoice: 'invoices', debtor: 'debtors', reminder: 'debtors' };
+const PARENT = { document: 'documents', shipment: 'shipments', product: 'stock', transfer: 'transfers', count: 'counts', order: 'orders', 'new-order': 'orders', 'new-shipment': 'shipments', invoice: 'invoices', debtor: 'debtors', reminder: 'debtors' };
 const badges = () => ({ docs: T('docs').filter(d => U.INBOUND.includes(d.kind) && d.st !== 'confirmed').length, ships: T('ships').filter(s => s.st === 'draft').length, orders: T('orders').filter(o => o.st === 'review').length + T('docs').filter(d => !U.INBOUND.includes(d.kind) && d.st !== 'confirmed').length, appr: T('appr').filter(x => x.st === 'pending').length });
 
 const fresh = () => ({ all: {}, chat: [], busy: null, sure: false, q: '', view: 'tiles', tour: { on: true, step: 0 } });
@@ -6549,6 +6687,11 @@ function start(kept) {
     if (document.body.classList.contains('nav-open') && (!e.target.closest('.side') || e.target.closest('a'))) document.body.classList.remove('nav-open');
     const all = e.target.closest('[data-check-all]');
     if (all) { document.querySelectorAll(all.dataset.checkAll).forEach(c => { c.checked = all.checked; }); return; }
+    // One more row under the last one, with the next number and nothing in it.
+    const more = e.target.closest('[data-more]');
+    if (more) { const box = $(more.dataset.more), row = box.lastElementChild.cloneNode(true), n = box.children.length; row.querySelectorAll('[name]').forEach(f => { f.name = f.name.replace(/\.\d+\./, `.${n}.`); if (f.type === 'checkbox') f.checked = false; else if (f.tagName === 'SELECT') f.selectedIndex = 0; else f.value = ''; }); box.append(row); row.querySelector('input,select').focus(); return; }
+    const near = e.target.closest('.paper.scan');
+    if (near) { near.classList.toggle('near'); return; }
     const b = e.target.closest('[data-act]');
     if (b) {
       const { act: what, ...d } = b.dataset;
@@ -6565,10 +6708,11 @@ function start(kept) {
     e.preventDefault();
     if (e.target.id === 'pform') { const a = document.querySelector('#plist a[aria-selected=true]'); if (a) go(a); return; }
     if (e.target.dataset.do === 'reportOn') { location.hash = `#inventory-${new FormData(e.target).get('on')}`; return; }
+    if (e.target.dataset.do === 'upload') { own('inbound', [...e.target.elements.files.files], e.target.elements.kind.value); return; }
     if (e.target.dataset.do) act(e.target.dataset.do, read(e.target, e.submitter));
   });
   document.addEventListener('input', e => { if (e.target.id === 'pq') palette(); });
-  document.addEventListener('change', e => { if (e.target.dataset?.own) { own(e.target.dataset.own, e.target.files[0]); e.target.value = ''; } });
+  document.addEventListener('change', e => { if (e.target.dataset?.own) { own(e.target.dataset.own, [...e.target.files]); e.target.value = ''; } });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { document.body.classList.remove('nav-open'); hideTip(); }
     const typing = e.target.closest?.('input,select,textarea');
