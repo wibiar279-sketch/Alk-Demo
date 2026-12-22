@@ -4779,7 +4779,7 @@ function moveTo(d) {
   return out;
 }
 
-G.Core = { Rule, boot, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, addDays, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
+G.Core = { Rule, boot, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, decide,
   platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake };
@@ -4898,7 +4898,7 @@ const COLUMNS = {
   // The price of the goods, never "Total Buyer Payment": that one holds the delivery fee and vouchers.
   platform_orders: { ref: ['order (no|number|id|sn)'], code: ['seller sku', 'sku reference', 'sku'], price: ['unit price', 'deal price', 'paid price', 'price'], qty: ['quantity', 'qty'], item: ['item name', 'product name', 'product', 'item'], status: ['status'] },
   // Two layouts: the sheet we make for one outlet (SKU, Order qty) and the workbook the petrol stations still fill in, which has names only.
-  order_form: { code: ['^sku'], item: ['product'], qty: ['order qty', '# of (pkts|packs|packets|units|pcs)', '^(qty|quantity)$'], uom: ['sold by'], price: ['price', 'cost per unit'] },
+  order_form: { code: ['^sku'], item: ['product'], qty: ['order qty', '# of (pkts|packs|packets|units|pcs)', '^(qty|quantity)$'], uom: ['sold by', '^(ordered in|uom|unit|units?/cartons?)$'], price: ['price', 'cost per unit'] },
 };
 /** On an order form the label can stand anywhere, and its value a few cells to the right of it. */
 const FORM = { outlet: /^outlet code/i, po_no: /^(your )?po\b/i, delivery_date: /^deliver(y|ed) date/i, po_date: /^order date/i, customer_name: /^invoice to/i, ship_to_code: /^store (no|number|code)/i, ship_to: /^name\s*:/i };
@@ -4939,8 +4939,10 @@ function orderForm(book) {
       if (!/^\d+(\.0+)?$/.test(qty)) { doubt(unsure, 'quantity', item, qty); continue; }
       if (Number(qty) < 1) continue;
       if (money(get('price')) === null) doubt(unsure, 'price', item, get('price'));
-      const u = get('uom').toLowerCase();
-      lines.push(line({ item, code: get('code') || null, qty: Number(qty), uom: /carton|ctn/.test(u) ? 'carton' : 'unit', pack_size: Number((u.match(/(\d+)/) || [])[1]) || null, unit_price: money(get('price')) }));
+      // "Carton of 24", "CTN" and "case" are cartons. A word nobody knows may not become single units in silence.
+      const u = get('uom').toLowerCase(), carton = /carton|ctn|case|box/.test(u);
+      if (u && !carton && !/^(\d+ ?)?(units?|pcs?|pieces?|ea(ch)?|pkts?|packs?|packets?|jars?|bottles?|tins?|cans?|bags?|tubs?)\b/.test(u)) unsure.push(`the unit of ${item} ("${u}")`);
+      lines.push(line({ item, code: get('code') || null, qty: Number(qty), uom: carton ? 'carton' : 'unit', pack_size: Number((u.match(/(\d+)/) || [])[1]) || null, unit_price: money(get('price')) }));
     }
     // Any list of goods has products and quantities, our own order to a supplier too. Only an outlet's form names the store.
     if (!m || !(x.outlet || x.ship_to_code) || !(lines.length || unsure.length)) continue;
@@ -5619,6 +5621,8 @@ function docForm(d) {
     const hit = T('ships').find(s => s.st !== 'replaced' && ((x.bl_no && C.low(s.bl) === C.low(x.bl_no)) || (x.invoice_no && s.no === x.invoice_no)));
     return form('attach', H`<h2>Compare with a shipment</h2><p class="soft">Cartons are checked against the invoice. A single batch number is copied to lines that have none.</p>${select('Shipment', 'ship', T('ships').filter(s => s.st !== 'replaced').reverse().map(s => [s.id, `${s.ref}, ${get('sup', s.sup).name}, ${s.no}`]), hit && hit.id, { req: 1, blank: hit ? undefined : 'Confirm the commercial invoice first' })}<button class="btn go" style="margin-top:16px">Attach and compare</button>`, { id: d.id, c: 'panel' });
   }
+  const mine = k === 'packing_list' && T('ships').find(s => s.st !== 'replaced' && C.plain(s.no) === C.plain(x.invoice_no || ''));
+  if (mine && can('inbound.manage')) return form('attachList', H`<h2>Add it to the shipment</h2><p class="soft">Its invoice is already in. The lines of the shipment get their batches, dates and packed quantities from this list.</p>${select('Shipment', 'ship', T('ships').filter(s => s.st !== 'replaced').reverse().map(s => [s.id, `${s.ref}, ${get('sup', s.sup).name}, ${s.no}`]), mine.id, { req: 1 })}<button class="btn go" style="margin-top:16px">Attach and compare</button>`, { id: d.id, c: 'panel' });
   if (k === 'packing_list') { const i = T('docs').find(p => p.kind === 'commercial_invoice' && p.x.invoice_no === x.invoice_no && p.st !== 'confirmed'); return panel('Next step', H`<p>Open the commercial invoice <b>${x.invoice_no}</b> and attach this packing list there. The shipment then gets its batches and dates.</p>${i && H`<a class="btn" href="#document-${i.id}">Open the invoice</a>`}`); }
   if (!INBOUND.includes(k) && can('orders.manage')) {
     const ch = { redmart_orders: 'redmart', platform_orders: x.platform, awb: x.platform }[k], cs = T('cust').filter(c => ch ? c.ch === ch : k === 'platform_orders' ? ['lazada', 'shopee', 'amazon'].includes(c.ch) : c.ch === 'b2b'), shop = T('outlet').find(o => x.ship_to_code && C.low(o.code) === C.low(x.ship_to_code)), c = ch ? cs[0] : cs.find(c => C.low(c.name) === C.low(x.customer_name)) || (k === 'order_form' && shop && cust(shop.cust)) || undefined, out = c && T('outlet').find(o => o.cust === c.id && o.code === x.ship_to_code), one = ['customer_po', 'order_form'].includes(k), n = k === 'awb' ? x.orders.length : k === 'platform_orders' ? new Set(x.lines.map(l => l.ref)).size : 1, outs = c ? T('outlet').filter(o => o.cust === c.id) : [];
@@ -6065,6 +6069,17 @@ const splitSet = (d, parts = (SETS[d.img] || SET).map(([kind, pages, x]) => ({ k
 const claim = (d, t, o, ref) => { d.st = 'confirmed'; d.owner = { t, id: o.id, ref: ref || o.ref }; };
 const n = v => cents(v || 0);
 /** The supplier that was chosen, or a new one. The same name twice is one supplier. */
+/** The rows of a packing list that belong to one line of goods: the same wording first, else both papers have as many lines and in the same order. */
+const rowsOf = (rows, lines, k) => { const same = rows.filter(r => C.low(r.item) === C.low(lines[k].item)); return same.length ? same : rows.length === lines.length ? [rows[k]] : []; };
+/** Several batches of one item: each becomes a line of its own, the last one takes what is left of the invoice. */
+function spread(qty, per, rows) {
+  let left = qty; const all = rows.length ? rows : [null];
+  return all.map((r, j) => {
+    const packed = r && r.qty ? r.qty * (r.uom === 'carton' ? r.pack_size || per || 1 : 1) : null, take = j === all.length - 1 || !packed || !per ? left : Math.min(left, Math.floor(packed / per));
+    left -= take;
+    return { take, packed, batch: (r && r.batch_no) || null, mfg: (r && r.mfg_date) || null, exp: (r && r.best_before) || null };
+  }).filter(p => p.take > 0);
+}
 const supplier = i => {
   if (Number(i.sup)) return Number(i.sup);
   if (!C.filled(i.newsup)) throw new C.Rule('supplier', 'Choose the supplier.');
@@ -6157,16 +6172,32 @@ const A = {
     need('inbound.manage');
     const d = get('docs', i.id), pl = i.pl ? get('docs', i.pl) : null, rows = pl ? pl.x.lines : [];
     const sup = supplier(i);
-    const lines = d.x.lines.map((l, k) => {
-      const p = rows.find(r => C.low(r.item) === C.low(l.item)) || (rows.length === d.x.lines.length ? rows[k] : null);
+    const lines = d.x.lines.flatMap((l, k) => {
+      const of = rowsOf(rows, d.x.lines, k), pcs = of.some(r => r.uom === 'carton' || !r.qty) ? 0 : C.sum(of, r => r.qty);
       // Invoice in cartons, packing list in pieces: the two together give the carton size.
-      const size = C.int((i.pack || {})[k]) || l.pack_size || (l.uom === 'carton' && p && p.qty % l.qty === 0 ? p.qty / l.qty : null);
-      return { item: l.item, uom: l.uom, qty: l.qty, uom_price: l.unit_price, pack_size: size, packed: p ? p.qty : null, batch: (p && p.batch_no) || l.batch_no || null, mfg: (p && p.mfg_date) || null, exp: (p && p.best_before) || l.best_before || null };
+      const size = C.int((i.pack || {})[k]) || l.pack_size || (l.uom === 'carton' && pcs && pcs % l.qty === 0 ? pcs / l.qty : null);
+      return spread(l.qty, l.uom === 'carton' ? size : 1, of).map(p => ({ item: l.item, uom: l.uom, qty: p.take, uom_price: l.unit_price, pack_size: size, packed: p.packed, batch: p.batch || l.batch_no || null, mfg: p.mfg, exp: p.exp || l.best_before || null }));
     });
     const s = C.createShipment({ sup, wh: Number(i.wh), no: i.no.trim(), date: i.date, cur: i.cur, bl: i.bl, extra: cost(C.fixed(C.extraOf(d.x), 2)), prof: d.x.is_proforma, of: i.of }, lines);
     claim(d, 'shipment', s); if (pl) claim(pl, 'shipment', s);
     if (s.st === 'received') return { ok: `${s.ref} now has its final invoice. The stock stays as it is.`, go: `shipment-${s.id}` };
     return { ok: `Shipment ${s.ref} is ready. Match the products, then receive.`, go: `shipment-${s.id}` };
+  },
+  /** The packing list came later than the invoice: the lines of the waiting shipment get their batches and dates. */
+  attachList(i) {
+    need('inbound.manage');
+    const d = get('docs', i.id), s = get('ships', i.ship), ls = C.shipLines(s), rows = d.x.lines, done = s.st !== 'draft'; let hit = 0;
+    if (!done) ls.forEach((l, k) => {
+      const same = ls.filter(o => C.low(o.item) === C.low(l.item)), all = rowsOf(rows, ls, k), of = same.length === 1 ? all : all.length === same.length ? [all[same.indexOf(l)]] : [];
+      if (of.length) hit++;
+      spread(l.uq, l.uom === 'carton' ? l.pack : 1, of).forEach((p, j) => {
+        const { id, ...rest } = l, r = j ? C.add('sl', rest) : l;
+        Object.assign(r, { uq: p.take, inv: p.take * (l.uom === 'carton' ? l.pack : 1), pk: p.packed ?? l.pk, b: p.batch || l.b, mfg: p.mfg || l.mfg, exp: p.exp || l.exp });
+      });
+    });
+    if (!done && !hit) throw new C.Rule('shipment.list', `None of the goods on this list is on ${s.ref}. Check the names, or choose another shipment.`);
+    C.recalculate(s); claim(d, 'shipment', s); C.audit(`Packing list compared with ${s.ref}`, `shipment-${s.id}`);
+    return { ok: done ? `Packing list kept with ${s.ref}. The goods were received before, so nothing changed there.` : `Packing list attached. ${C.many(hit, 'line')} got batch and best-before date.`, go: `shipment-${s.id}` };
   },
   toBill(i) {
     need('inbound.cost');
