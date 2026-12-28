@@ -459,6 +459,167 @@ h1:focus{outline:0}.log a,p a,.flag a,.inline a{text-decoration:underline;text-u
 .bento>.wait .deskJobs{padding-inline:7px}
 }
 }
+/* Shared section hierarchy. Screen-only tabs keep every section printable. */
+.pocketLedger{display:none}
+@media screen{
+.main .head,.main .figs>.fig:first-child{
+  outline:1px solid #d3ab62;outline-offset:-1px;
+  box-shadow:inset 0 0 0 4px #fff0bd14,0 6px 15px #14245120
+}
+.main .head>div:first-child{overflow-wrap:anywhere}
+.main .tabs:not(.wrap){background:light-dark(#ffffffad,#111d35);box-shadow:inset 0 0 0 1px #c9a16466;padding:4px}
+.main .tabs:not(.wrap) [aria-current]{background:linear-gradient(120deg,var(--d),var(--m));box-shadow:inset 0 0 0 1px #f5ce86a1,0 2px 5px #0e1b3721;color:#fff}
+.main .panel:not(.gem,.wait,.ledgerMain,.followUp){box-shadow:inset 0 0 0 1px #c49b573d,0 4px 14px #101a3810}
+.main .panel:not(.gem,.wait)>h2:first-child{display:flex;align-items:center;gap:9px}
+.main .panel:not(.gem,.wait)>h2:first-child:before{content:"";width:4px;height:1em;border-radius:3px;background:linear-gradient(#edca7e,#a56e30);flex:none}
+.sheets>.tabs{display:flex}
+.sheets>.behind{display:none}
+.main .scroll{overscroll-behavior-x:contain;scrollbar-color:light-dark(#ac8853,#bda881) transparent}
+.main .scroll:focus-visible{outline-offset:1px}
+.main .tabs,.main .fields,.main .row,.main .panel{min-width:0}
+.main :is(.fig b,.mid b,.num){font-variant-numeric:tabular-nums}
+}
+@media screen and (max-width:900px){
+html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
+.top{padding:8px 12px;gap:7px}
+.top .who{gap:6px;min-width:0}
+.top .who select{max-width:min(51vw,200px);padding-left:34px;padding-right:26px;font-size:16px;min-height:42px}
+.top .who label .i{width:17px;left:10px}
+#search,.top .round{min-height:42px}
+.top .round{width:42px;flex:none}
+.side{width:min(86vw,320px);border-right:1px solid #d5b471;padding-bottom:calc(16px + env(safe-area-inset-bottom));overscroll-behavior:contain}
+.side a.nav,.side button.nav{min-height:44px}
+.tabbar{border-top:1px solid #e0bf7b;background:linear-gradient(125deg,#152e61,#0b1634 90%);box-shadow:0 -4px 16px #0d1a3b26;gap:2px;padding:5px 4px calc(5px + env(safe-area-inset-bottom))}
+.tabbar .nav{color:#dae5ff;font-size:11px;justify-content:center;gap:3px;min-height:51px}
+.tabbar .nav .i{width:21px;height:21px}
+.tabbar .nav[aria-current],.tabbar .menu.activeDesk,.tabbar .menu[aria-expanded=true]{color:#ffe2a1;background:linear-gradient(135deg,#34559a,#1e3869);box-shadow:inset 0 0 0 1px #d8b577ad}
+.tabbar .n{background:#ffdc85;color:#172550}
+.main{padding:5px clamp(10px,3.2vw,22px) 16px}
+.foot{padding:10px 16px calc(85px + env(safe-area-inset-bottom));font-size:12px}
+.main .head{padding:15px 16px;gap:10px;margin:0 0 12px;border-radius:16px}
+.main .head h1{font-size:clamp(23px,5.7vw,28px)}
+.main .head p{font-size:14px;line-height:1.38;margin-top:5px}
+.main .head:before{mask-position:right -70px bottom;mask-size:auto 128%;opacity:.42}
+.main .head>.row{max-width:100%;flex-wrap:wrap;gap:7px}
+.main .head .btn{padding:8px 12px}
+.main .panel:not(.wait){padding:14px;margin-bottom:12px;border-radius:16px}
+.main .bento>.panel{margin-bottom:0}
+.main h2{font-size:17px;line-height:1.22}
+.main .btn{min-height:42px;max-width:100%;white-space:normal;line-height:1.3}
+.main .btn.sm{min-height:38px}
+.main :is(select,textarea,input:not([type=checkbox],[type=radio])){font-size:16px;max-width:100%}
+.main .tabs:not(.wrap){max-width:100%;margin-bottom:12px;gap:3px;flex-wrap:wrap;width:100%;overflow:visible}
+.main .tabs:not(.wrap) :is(a,button){flex:1 1 auto;max-width:100%;white-space:normal;text-align:center;justify-content:center;line-height:1.25;min-height:40px;font-size:13px;padding:6px 10px}
+.main .tabs.wrap{gap:5px}
+.main .tabs.wrap a{white-space:normal;max-width:100%;min-height:38px}
+.main .toolbar{gap:9px;flex-wrap:wrap}
+.main .toolbar .tabs{margin:0}
+.main .figs{gap:8px;margin-bottom:12px}
+.main .fig{padding:12px 13px;border-radius:14px;gap:4px}
+.main .figs>.fig:first-child:nth-last-child(odd){grid-column:1/-1}
+.main .fig b{font-size:clamp(18px,4.9vw,23px);overflow-wrap:anywhere}
+.main .figs>.fig:first-child:nth-last-child(odd) b{font-size:24px}
+.main .fig span{font-size:13px}
+.main .scroll{margin-inline:-5px;padding-inline:5px}
+.main .scroll table{font-size:14px}
+.main .scroll table:not(.entry) :is(th,td){padding:10px 9px}
+.main .scroll table:not(.entry) td:first-child:not(:has(input[type=checkbox])){min-width:7rem}
+.main .scroll :is(th,td).num{white-space:nowrap}
+.main .scroll td .btn{width:max-content;max-width:14rem}
+.main .todo,.main .item{overflow-wrap:anywhere}
+.main .chip{max-width:100%;white-space:normal;line-height:1.3;padding-block:4px}
+.main .deliveryScore .chip{white-space:nowrap}
+.main .off{margin-bottom:12px}
+.main .deliveryTrack>span{font-size:12px}
+.main .deliveryTrack small{font-size:12px}
+.main .deskPriority .todo{gap:8px;padding:10px}
+.main .deskPriority .todo b.n{min-width:31px;height:31px;font-size:15px;line-height:31px;border-radius:10px}
+.main .deskPriority .parts{margin:0 10px 3px}
+.main .deskPriority .parts>summary{min-height:36px;padding-left:38px}
+.main .deskPriority .todo:has(+details){padding-bottom:1px}
+.main .deskPriority strong{font-size:14.5px;line-height:1.32}
+.main .otherDesks{margin-top:5px}
+.main .otherDesks summary{min-height:40px}
+.main .bento>.panel.wait{padding-bottom:4px;border-radius:16px}
+.main .gem .mid b{font-size:26px}
+.main .gem .mid{margin-bottom:12px}
+.main .gem .more{min-height:36px;padding-top:6px}
+.main .gem .hbars{gap:5px 10px;font-size:13px}
+.main .gem .hbars i{height:10px}
+.main .gem .kv{gap:6px}
+.main .followUp summary{flex-wrap:wrap;gap:4px}
+.main .followUp summary span{flex-basis:100%;margin:3px 0 0 20px;line-height:1.4}
+.main .followUp .roll{max-height:none}
+.main .followUp .todo{grid-template-columns:1fr;padding:9px 0;gap:5px}
+.followUp .todo .chip{justify-self:start}
+}
+@media screen and (max-width:700px){
+.main .ledgerMain>.scroll{display:none}
+.main .pocketLedger{display:block;max-height:clamp(225px,29dvh,340px);overflow-y:auto;padding:0 3px;scrollbar-width:thin}
+.pocketLedger details+details{border-top:1px solid var(--line2)}
+.pocketLedger summary{padding:11px 0;gap:6px;line-height:1.35;color:var(--ink);font-size:14px}
+.pocketLedger summary>span:first-of-type{flex:1;overflow-wrap:anywhere}
+.pocketLedger summary small{display:block;font-size:12px;color:var(--red);font-weight:500;margin-top:3px}
+.pocketLedger .kv{font-size:14px;padding:10px 12px;background:var(--sunk);border-radius:11px;gap:6px}
+.pocketLedger .more{display:flex;min-height:42px;padding-top:0}
+.main .item{gap:8px}
+.main .head:has(>.row>:only-child){display:grid;grid-template-columns:1fr auto}
+.main .head:has(>.row>:only-child)>div:first-child{display:contents}
+.main .head:has(>.row>:only-child) p{grid-row:2;grid-column:1/-1;margin:0}
+.main .head:has(>.row>:only-child)>.row{grid-column:2;grid-row:1;max-width:38vw}
+.main .head .btn{font-size:13px;overflow-wrap:anywhere}
+.main .scroll.wideTable:before{content:"Swipe for more columns  →";display:block;position:sticky;left:0;width:fit-content;font-size:12px;color:var(--soft);padding:0 0 7px}
+.main .scroll.wideTable table:not(.entry) td:not(.num){min-width:7rem}
+.main #main[data-at=invoices] .scroll td:nth-child(2),.main #main[data-at=orders] .scroll td:nth-child(2){min-width:9rem}
+.main .pocketLedger:has(details[open]){max-height:54dvh}
+.main .pocketLedger summary{min-height:44px}
+.main .pocketLedger details{scroll-margin-top:8px}
+.main .pocketLedger details[open]{padding-inline:5px;border-radius:10px;background:var(--sunk)}
+.main .pocketLedger details[open] .kv{margin:3px 0;background:var(--panel)}
+.main .pocketLedger details .more{padding-inline:6px}
+.main .tabs[aria-label=Warehouse],.main .tabs[aria-label="Master data"]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.main .tabs[aria-label=Warehouse] a{padding:5px 7px}
+.main .ware{box-shadow:inset 0 0 0 1px #cda46278,0 5px 12px #0c41451b}
+.main .head:has(>.row:empty){display:block}
+.main .head>.row:empty{display:none}
+.main .deskPriority .todo{padding:7px 8px}
+.main .deskPriority .todo small{font-size:12.5px}
+.main .deskPriority .todo strong{font-size:14px;line-height:1.26}
+.main .deskPriority .parts>summary{min-height:35px}
+.main .deskJobs>div{gap:6px}
+.main .deskPriority .when{margin-top:3px}
+.main .deskPriority .when .chip{padding-block:2px}
+.main .bento>.wait h2.priorityTitle{padding:9px 13px;margin-bottom:6px}
+.main .deliveryScore{gap:7px}
+.main .deliveryTrack{gap:4px}
+.main #main[data-at=today]>.head{padding-block:11px}
+.main #main[data-at=today] .head p{font-size:13px;margin-top:3px}
+.main .off>a.deliveryScore{padding:8px 12px}
+.main .tabs[aria-label=Today] button{font-size:13px;padding-inline:7px}
+@media(hover:none){
+.main .deskPriority .todo:hover,.main tr[data-href]:hover{background:transparent}
+.main .ware:hover{transform:none}
+}
+.main form[data-do=batch] .btn.go{width:100%;padding-inline:9px}
+.main .tabs[aria-label=Status]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.main .tabs[aria-label=Status] a{padding:5px;font-size:12px}
+.main .goods{gap:8px}
+.main .ware{border-radius:14px;padding:8px 8px 12px;overflow-wrap:anywhere}
+.main .ware>.chip{right:6px;top:10px;max-width:calc(100% - 12px)}
+.main .ware .pic{width:78px;height:78px}
+.main .ware strong{font-size:14px}
+.main .ware .avail{font-size:13px}
+.main .ware .avail b{font-size:18px}
+}
+@media screen and (max-width:370px){
+.tabbar .nav{font-size:10px}
+.top{padding-inline:8px}
+.main .deliveryTrack small{font-size:12px}
+.main .deliveryTrack>span{font-size:12px}
+.main .fig{padding-inline:9px}
+.main .fig b{font-size:17px}
+.main .panel:not(.wait){padding:12px}
+}
 </style>
 </head>
 <body>
@@ -7206,7 +7367,7 @@ const Mark = H`<span class="mark"><span class="sr"> (needs a look)</span></span>
 /** Which part somebody worked in, on the page that is open. A button builds the page anew, and the same part is open again. */
 const opened = {};
 /**
- * The parts of a long page one at a time, so that a desk shows it without rolling. On a phone and on paper they stand below each other.
+ * The parts of a long page one at a time, so that a desk shows it without rolling. On paper all sections appear together.
  * All of them stay in the page: what was typed in one is still there after a look at another. list: [key, name, body], start: the part to open first.
  */
 const sheets = (label, list, start) => {
@@ -7632,10 +7793,21 @@ ${m.invs.length && m.open.length ? flag('warn', `${many(m.open.length, 'order')}
 
 // ---- debtors ----------------------------------------------------------------------------------------------------------------------------
 const STAGE = { due_soon: ['Due soon', ''], overdue: ['Overdue', 'warn'], final: ['Final reminder', 'bad'] };
+// A phone keeps balances in view. Expand a customer for the age buckets and collection notes.
+function pocketLedger(rows) {
+  return H`<div class="pocketLedger">${rows.length ? rows.map(r => H`<details>
+    <summary><span>${r.c.name}${r.oldest ? H`<small>${many(r.oldest, 'day')} late</small>` : ''}</span>
+      <span class="num">${show(r.total)}${r.overdue ? H`<small>${show(r.overdue)} overdue</small>` : ''}</span></summary>
+    <dl class="kv"><dt>Terms</dt><dd>${many(r.c.days,'day')}</dd>
+      ${[['b0','0 to 30 days'],['b30','31 to 60 days'],['b60','61 to 90 days'],['b90','Over 90 days']].map(([key,label]) => H`<dt>${label}</dt><dd>${show(r[key])}</dd>`)}
+      ${r.credit ? H`<dt>Not matched yet</dt><dd>${show(-r.credit)}</dd>` : ''}
+    </dl><small>${C.lastWord(r.c.id)}</small><a class="more" href="#debtor-${r.c.id}">Open account</a>
+  </details>`) : H`<p class="empty">Nobody owes anything.</p>`}</div>`;
+}
 function debtors() {
   const rows = C.ageing(), s = k => sum(rows, r => r[k]), due = C.remindersDue().filter(d => !d.rest).sort((a, b) => b.days - a.days || b.total - a.total), cd = C.controlDiff(), dr = T('rem').filter(r => r.st === 'draft'), may = can('finance.manage'), z = v => v ? show(v) : '', paid = rows.some(r => r.credit);
   return page('Debtors', "Age counts from the invoice date. Overdue counts from each customer's own terms. They are not the same thing.", H`${cd ? H`<div class="msg bad">The debtor control differs from open invoices by SGD ${show(cd)}. Stop and check.</div>` : ''}<div class="figs">${fig(show(s('total')), 'Owed to us, SGD')}${fig(show(s('overdue')), 'Past the agreed date', 'bad')}${fig(show(s('b60') + s('b90')), 'Older than 60 days', 'warn')}</div>
-${panel('Receivables by customer', table(['Customer', ['Terms', 1], ['0 to 30 days', 1], ['31 to 60', 1], ['61 to 90', 1], ['Over 90', 1], ...(paid ? [['Not matched yet', 1]] : []), ['Total SGD', 1], ['Overdue SGD', 1], 'Last word'], rows.map(r => H`<tr data-href="debtor-${r.c.id}"><td>${link('debtor-' + r.c.id, r.c.name)}${r.oldest ? H`<br><small>oldest ${many(r.oldest, 'day')} late</small>` : ''}</td><td class="num">${r.c.days}</td>${['b0', 'b30', 'b60', 'b90'].map(k => H`<td class="num">${z(r[k])}</td>`)}${paid ? H`<td class="num">${z(-r.credit)}</td>` : ''}<td class="num"><b>${show(r.total)}</b></td><td class="num">${z(r.overdue)}</td><td><small>${C.lastWord(r.c.id)}</small></td></tr>`), { empty: 'Nobody owes anything.', foot: H`<tr><td>Total</td><td></td>${['b0', 'b30', 'b60', 'b90', ...(paid ? ['credit'] : []), 'total', 'overdue'].map(k => H`<td class="num">${show(k === 'credit' ? -s(k) : s(k))}</td>`)}<td></td></tr>` }), 'ledgerMain')}
+${panel('Receivables by customer', [pocketLedger(rows), table(['Customer', ['Terms', 1], ['0 to 30 days', 1], ['31 to 60', 1], ['61 to 90', 1], ['Over 90', 1], ...(paid ? [['Not matched yet', 1]] : []), ['Total SGD', 1], ['Overdue SGD', 1], 'Last word'], rows.map(r => H`<tr data-href="debtor-${r.c.id}"><td>${link('debtor-' + r.c.id, r.c.name)}${r.oldest ? H`<br><small>oldest ${many(r.oldest, 'day')} late</small>` : ''}</td><td class="num">${r.c.days}</td>${['b0', 'b30', 'b60', 'b90'].map(k => H`<td class="num">${z(r[k])}</td>`)}${paid ? H`<td class="num">${z(-r.credit)}</td>` : ''}<td class="num"><b>${show(r.total)}</b></td><td class="num">${z(r.overdue)}</td><td><small>${C.lastWord(r.c.id)}</small></td></tr>`), { empty: 'Nobody owes anything.', foot: H`<tr><td>Total</td><td></td>${['b0', 'b30', 'b60', 'b90', ...(paid ? ['credit'] : []), 'total', 'overdue'].map(k => H`<td class="num">${show(k === 'credit' ? -s(k) : s(k))}</td>`)}<td></td></tr>` })], 'ledgerMain')}
 <details class="panel followUp"><summary>Remind today · ${due.length} ${due.length ? H`<span>${STAGE[due[0].stage][0]} · ${due[0].c.name} · SGD ${show(due[0].total)}${due[0].days > 0 ? ", " + many(due[0].days, "day") + " late" : ""}</span>` : ''}</summary><p class="soft">Excludes active promises, disputed invoices and customers still within the reminder waiting period.</p>${due.length ? roll(due.map(d => H`<div class="todo"><span class="chip ${STAGE[d.stage][1]}">${STAGE[d.stage][0]}</span><span><strong>${link('debtor-' + d.c.id, d.c.name)}</strong><small>${d.inv.length} ${d.inv.length === 1 ? 'invoice' : 'invoices'}, SGD ${show(d.total)}${d.days > 0 ? `, ${many(d.days, 'day')} late` : ''}${d.credit ? ', their unmatched payment taken off' : ''}</small></span>${may ? H`<div class="row">${btn('remind', 'Draft email', { c: 'sm ai', d: { id: d.c.id, how: 'email' } })}${btn('remind', 'WhatsApp', { c: 'sm', d: { id: d.c.id, how: 'WhatsApp' } })}</div>` : ''}</div>`), '', 'Remind today') : H`<p class="empty">Nobody needs a reminder.</p>`}</details>${dr.length ? panel('Drafts not sent', dr.map(d => H`<div>${link('reminder-' + d.id, cust(d.c).name)} <small>${d.how}</small></div>`)) : ''}`, btn('excel', H`${icon('download')}Excel`, { d: { what: 'debtors' } }));
 }
 function debtorPage(id) {
@@ -9326,7 +9498,8 @@ function render(msg) {
   const b = badges(), me = C.me();
   const desk = to => (NAV.find(([, l]) => l.some(i => i[0] === to)) || [''])[0].toLowerCase() || 'today', item = ([to, t, , n]) => H`<a class="nav" data-g="${desk(to)}" href="#${to}" ${to === here ? H`aria-current="page"` : ''}>${icon(ICON[to] || to)}<span>${t}</span>${n && b[n] ? H`<span class="n">${b[n]}</span>` : ''}</a>`;
   $('#nav').innerHTML = H`${NAV.map(([g, l]) => H`${g && H`<h4>${g}</h4>`}${l.filter(i => !i[2] || can(i[2])).map(item)}`)}`.raw;
-  $('#tabs').innerHTML = H`${[['today', 'Today'], ['stock', 'Stock'], ['orders', 'Orders', null, 'orders'], ['approvals', 'Approvals', null, 'appr']].map(item)}<button type="button" class="nav menu">${icon('menu')}<span>More</span></button>`.raw;
+  $('#tabs').innerHTML = H`${[['today', 'Today'], ['stock', 'Stock'], ['orders', 'Orders', null, 'orders'], ['approvals', 'Approvals', null, 'appr']].map(item)}<button type="button" class="nav menu" aria-expanded="${String(document.body.classList.contains('nav-open'))}" aria-controls="nav">${icon('menu')}<span>More</span></button>`.raw;
+  if (!$('#tabs [aria-current]')) $('#tabs .menu').classList.add('activeDesk');
   $('#app').dataset.g = desk(here);
   $('#date').textContent = new Date(S().today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
   $('#role').innerHTML = T('users').filter(u => C.ROLES[u.role]).map(u => H`<option value="${u.id}" ${u.id === me.id ? 'selected' : ''}>${u.name}</option>`.raw).join('');
@@ -9473,6 +9646,10 @@ function fit() {
       x.style.maxHeight = `${Math.floor(fits)}px`;
     }
   }
+  for (const x of document.querySelectorAll('.main .scroll')) {
+    const wide = x.clientWidth && x.scrollWidth > x.clientWidth + 3;
+    x.classList.toggle('wideTable', !!wide);
+  }
   all.forEach((x, n) => { if (was[n]) x.scrollTop = was[n]; });
 }
 let soon = 0;
@@ -9494,6 +9671,11 @@ function wire() {
   // Receiving opens when every line was looked at.
   document.querySelectorAll('[data-counted]').forEach(go => { const f = go.closest('form'), l = [...f.querySelectorAll('[data-count]')], set = () => { const n = l.filter(x => x.value.trim()).length; go.disabled = n < l.length; f.querySelector('[data-lines]').textContent = `${n} of ${C.many(l.length, 'line')} checked`; }; f.addEventListener('input', set); set(); });
 }
+function toggleMenu(open) {
+  document.body.classList.toggle('nav-open', open);
+  $('#tabs .menu')?.setAttribute('aria-expanded', String(open));
+  if (open) $('#nav [aria-current]')?.scrollIntoView({ block: 'nearest' });
+}
 function start(kept) {
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch { /* fine without */ }
   try { [3, 4, 5, 6, 7].forEach(n => localStorage.removeItem(KEY.replace(/\d+$/, n))); } catch { /* nothing kept */ }
@@ -9513,8 +9695,8 @@ function start(kept) {
     const hit = e.target.closest('#plist a');
     if (hit) { e.preventDefault(); go(hit); return; }
     if (e.target.closest('#theme')) { const t = dark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('theme', t); } catch { /* fine without */ } return; }
-    if (e.target.closest('.menu')) { document.body.classList.toggle('nav-open'); return; }
-    if (document.body.classList.contains('nav-open') && (!e.target.closest('.side') || e.target.closest('a'))) document.body.classList.remove('nav-open');
+    if (e.target.closest('.menu')) { toggleMenu(!document.body.classList.contains('nav-open')); return; }
+    if (document.body.classList.contains('nav-open') && (!e.target.closest('.side') || e.target.closest('a'))) toggleMenu(false);
     const all = e.target.closest('[data-check-all]');
     if (all) { document.querySelectorAll(all.dataset.checkAll).forEach(c => { c.checked = all.checked; }); return; }
     // One more row under the last one, with the next number and nothing in it.
@@ -9550,7 +9732,7 @@ function start(kept) {
   document.addEventListener('input', e => { if (e.target.id === 'pq') palette(); });
   document.addEventListener('change', e => { const live = e.target.closest?.('form[data-live]'); if (live) { const at = [...live.elements].indexOf(e.target); G.Own.choose(new FormData(live)); render(); document.querySelector('form[data-live]')?.elements[at]?.focus({ preventScroll: true }); return; } if (e.target.dataset?.own) { own(e.target.dataset.own, [...e.target.files]); e.target.value = ''; } });
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { document.body.classList.remove('nav-open'); hideTip(); }
+    if (e.key === 'Escape') { toggleMenu(false); hideTip(); }
     const typing = e.target.closest?.('input,select,textarea');
     if ((e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey)) || (e.key === '/' && !typing)) { e.preventDefault(); if (!$('#palette').open) openPalette(); }
     if (e.target.id === 'pq' && ['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); pick(e.key === 'ArrowDown' ? 1 : -1); }
