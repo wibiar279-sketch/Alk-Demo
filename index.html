@@ -357,31 +357,106 @@ h1:focus{outline:0}.log a,p a,.flag a,.inline a{text-decoration:underline;text-u
 .typed>.fields{padding:8px 10px 10px;margin-top:7px;gap:7px 9px}.typed .tick{padding-bottom:7px}form[data-do=correct] h3{margin-top:12px}td textarea{min-height:34px}.plain{margin:4px 0 8px;font-size:13.5px;line-height:1.5}.plain li{margin:1px 0}
 .words3{columns:3 280px;column-gap:28px}.words3>*{break-inside:avoid}.panel>.sheets>.tabs{background:var(--sunk)}
 }
+/* Polished metal edges are confined to the dashboard and debtor views. */
 @media screen {
-.bento>.panel.gem[data-g]{border:1px solid #f8dfaa70;box-shadow:inset 0 1px #fff5,inset 0 -2px #0002,0 7px 18px color-mix(in srgb,var(--d) 22%,transparent);background:radial-gradient(ellipse at 90% -30%,#ffffff24,transparent 62%),linear-gradient(135deg,var(--m),var(--d) 88%)}
-.bento>.gem[data-g=inventory]{--m:#08695d;--d:#053b40;--l:#89eed3;--s1:#7de2c4;--s2:#f7ce81;--s3:#ffa69a}
-.bento>.gem[data-g=finance]{--m:#99254c;--d:#540e32}
-.gem .bar{box-shadow:0 0 0 1px #fff4;background:#00182755}
-.gem .more{color:#ffe4ac}
-.bento>.panel.wait[data-g]{background:linear-gradient(115deg,light-dark(#fff9ea,#26283b),var(--panel) 60%);border:1px solid #cfa45677;box-shadow:inset 3px 0 #d6ab62}
-.bento>.wait .deskJobs{display:block;margin:0;padding:0 6px;overflow-wrap:anywhere}
+.main{
+  --bezel:linear-gradient(115deg,#93602d,#fce2a0 12%,#b88849 26%,#fff2c5 49%,#ac7435 74%,#f7d98b 88%,#af7437);
+  --sapphire:linear-gradient(110deg,#101f48,#223e80 68%,#152858);
+  --pearl:light-dark(#fffaf0,#1a253d);
+  --navy:light-dark(#172c58,#fff3d4)
+}
+.main:has(.deskJobs,.ledgerMain) .head,.main:has(.ledgerMain) .figs .fig:first-child{
+  outline:1px solid #d3ab62;outline-offset:-1px;
+  box-shadow:inset 0 0 0 4px #fff0bd14,0 7px 16px #14245125
+}
+.bento>.panel.gem[data-g]{
+  border:2px solid transparent;
+  background:radial-gradient(ellipse at 85% -35%,#ffffff35,transparent 68%) padding-box,linear-gradient(128deg,var(--m),var(--d) 90%) padding-box,var(--bezel) border-box;
+  box-shadow:inset 0 0 0 2px #08132b47,inset 0 0 0 3px #ffe9a333,0 7px 16px color-mix(in srgb,var(--d) 23%,transparent)
+}
+.bento>.gem[data-g=inventory]{--m:#08695d;--d:#04343b;--l:#89eed3;--s1:#7de2c4;--s2:#f7ce81;--s3:#ffa69a}
+.bento>.gem[data-g=finance]{--m:#99254c;--d:#510d2c}
+.gem h2{display:flex;align-items:center;gap:8px}
+.gem h2 .i{color:#ffdf94}
+.gem .bar{box-shadow:0 0 0 1px #fff4;background:#00182755;overflow:hidden;border-radius:10px}
+.gem .more{color:#ffe4ac;text-decoration-color:#ffda8777}
+.gem .mid b{letter-spacing:-.025em}
+.gem .hbars i{border-radius:3px;box-shadow:inset 0 1px #fff3}
+.gem .hbars div{background:linear-gradient(#ffffff15,#ffffff15) center/100% calc(100% - 8px) no-repeat}
+
+/* Delivery rate and goal share a zero-to-100 scale. */
+.off:has(.deliveryScore){grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr))}
+.off>a.deliveryScore{
+  --mark:#f7bd5a;--accent:light-dark(#90580d,#ffda88);
+  grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:12px 18px;
+  background:linear-gradient(110deg,light-dark(#e1eaff,#192948),var(--panel) 44%,light-dark(#fff3e2,#2c2739)) padding-box,var(--bezel) border-box;
+  border:1px solid transparent;box-shadow:inset 0 1px #fff4,0 4px 12px #15275214
+}
+.off>a.deliveryScore.critical{--mark:#e45a65;--accent:light-dark(#a51c3e,#ffacb2)}
+.deliverySeal{display:grid;place-items:center;width:42px;height:42px;flex:none;border:2px solid transparent;border-radius:50%;background:var(--sapphire) padding-box,var(--bezel) border-box;color:#ffe2a0;box-shadow:0 3px 7px #10224a38}
+.deliverySeal .i{width:23px;height:23px}
+.deliveryLabel{color:var(--navy)}
+.deliveryLabel small{display:block;text-transform:capitalize}
+.off .deliveryRate{color:var(--accent);font-size:30px;font-weight:700;letter-spacing:-1px;margin-left:8px;line-height:1.15}
+.deliveryTrack{flex:1;display:grid;gap:7px;margin:0 12px}
+.deliveryTrack>span{display:flex;justify-content:space-between;gap:4px;flex-wrap:wrap;font-size:13px}
+.deliveryTrack small{color:var(--accent);font-weight:600}
+.deliveryTrack i{height:9px;position:relative;background:light-dark(#dce2ed,#48536c);border-radius:9px;box-shadow:inset 0 1px 2px #1122442b}
+.deliveryTrack i:before,.deliveryTrack i:after{content:"";position:absolute;border-radius:9px}
+.deliveryTrack i:before{inset:0 auto 0 0;width:var(--score);background:linear-gradient(90deg,var(--accent),var(--mark))}
+.deliveryTrack i:after{top:-4px;bottom:-4px;width:3px;left:var(--goal);transform:translateX(-50%);background:var(--navy);box-shadow:0 0 0 1px #d5a865}
+.deliveryScore:hover .deliveryLabel strong{text-decoration:underline;text-underline-offset:3px}
+.deliveryScore>.i{width:16px;color:var(--navy)}
+
+/* The header and the task tiles keep separate contrast in both themes. */
+.bento>.panel.wait[data-g]{
+  padding:0 0 10px;overflow:hidden;border:2px solid transparent;
+  background:linear-gradient(115deg,light-dark(#f4e3be,#192641),var(--pearl) 55%,light-dark(#f6e8ce,#243353)) padding-box,var(--bezel) border-box;
+  box-shadow:inset 0 0 0 2px #ffe6b144,0 7px 18px #13234820
+}
+.bento>.wait h2.priorityTitle{
+  display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:0 0 10px;padding:10px 17px;
+  background:linear-gradient(135deg,transparent 70%,#ffffff0d 70% 77%,transparent 77%),linear-gradient(35deg,transparent 79%,#ffffff0d 79% 88%,transparent 88%),var(--sapphire);
+  color:#fff;border-bottom:1px solid #cca055;font-size:17px
+}
+.priorityTitle .i{color:#ffdc91}
+.priorityTitle span{font-size:12px;color:#ffeaaf;letter-spacing:.02em;background:#07163250;border:1px solid #edce8777;padding:3px 10px;border-radius:24px}
+.priorityTitle:after{content:"";flex:1;height:1px;margin-left:5px;background:linear-gradient(90deg,#ffdd8a99,transparent)}
+.bento>.wait .deskJobs{display:block;margin:0;padding:1px 12px 3px;overflow-wrap:anywhere}
+.deskJobs>div{display:grid;gap:9px}
+.deskPriority{min-width:0;border:1px solid #b58c4c55;background:linear-gradient(115deg,light-dark(#fffdf8,#243352),var(--pearl));border-radius:12px;box-shadow:0 2px 4px #2819050b}
+.deskPriority:has(.todo.red){background:linear-gradient(110deg,light-dark(#ffede6,#402338),var(--pearl) 78%);border-color:#c5726266}
 .deskJobs .todo,.followUp .todo{margin-inline:0}
-.otherDesks{border-top:1px solid var(--line2);padding-top:8px;margin-top:6px}
-.otherDesks summary,.followUp summary{font-weight:600;cursor:pointer;color:var(--hi)}
-.ledgerMain{border-top:2px solid #b98151}
+.bento>.panel[data-g=decide] .deskPriority .todo b.n{background:linear-gradient(145deg,#345592,#132959);color:#ffedc0;box-shadow:inset 0 0 0 1px #d2a64f,0 2px 5px #14275026}
+.bento>.panel[data-g=decide] .deskPriority .todo.red b.n{background:linear-gradient(145deg,#bd3655,#741935);color:white}
+.deskPriority .todo{padding:9px 12px}
+.deskPriority .parts{margin:0 12px 5px}
+.deskPriority .parts>summary{min-height:26px;padding:2px 0 3px;font-size:13px}
+.otherDesks{margin:9px 3px 0}
+.otherDesks summary,.followUp summary{font-weight:600;cursor:pointer;color:var(--navy)}
+.ledgerMain,.panel.followUp{border:1px solid transparent;background:linear-gradient(var(--panel),var(--panel)) padding-box,var(--bezel) border-box;box-shadow:0 5px 16px #50112916}
 .ledgerMain .scroll{max-height:clamp(320px,48dvh,720px)}
 .ledgerMain tbody tr:nth-child(even){background:color-mix(in srgb,var(--m) 4%,transparent)}
 .ledgerMain tbody td:nth-last-child(2){color:var(--red);font-weight:600}
-.followUp{border:1px solid #b9815159;background:linear-gradient(110deg,light-dark(#fff5eb,#302332),var(--panel))}
+.panel.followUp{background:linear-gradient(115deg,light-dark(#ffedcf,#302332),var(--panel)) padding-box,var(--bezel) border-box}
+.followUp summary{color:var(--hi)}
 .followUp summary span{display:inline-block;font-weight:500;font-size:14px;color:var(--soft);margin-left:14px}
 .followUp .roll{max-height:26dvh}
 @media(min-width:1100px){
-.deskJobs.lists>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 18px}
-.deskPriority{min-width:0;border-top:1px solid var(--line2)}
+.deskJobs.lists>div{grid-template-columns:repeat(2,minmax(0,1fr))}
+.deskPriority .parts>summary{padding-left:44px}
+}
+@media(max-width:1100px){
+.off>a.deliveryScore{gap:10px;padding:10px 13px;flex-wrap:wrap}
+.deliveryTrack{order:1;flex-basis:100%;margin:0 3px 5px}
+.off .deliveryRate{margin-left:auto;font-size:25px}
 }
 @media(max-width:700px){
 .followUp summary span{display:block;margin:5px 0 0}
 .followUp .todo .row{grid-column:1/-1}
+.deliverySeal,.deliveryScore>.i{display:none}
+.deliveryLabel{flex:1 1 110px}
+.bento>.wait .deskJobs{padding-inline:7px}
 }
 }
 </style>
@@ -7938,6 +8013,21 @@ function welcome() {
   const row = T('prod').slice(0, 10);
   return H`<section class="hello"><div><h2>From a box of papers to a closed month.</h2><p>A working back office for a food importer, with invented data. Follow one shipment through every desk in about ten minutes.</p><div class="row">${btn('tourAt', 'Start the guided tour', { c: 'go', d: { k: 0 } })}${btn('tourEnd', 'Look around first')}</div></div><div class="stage" aria-hidden="true">${row.map(p => pic(p))}</div></section>`;
 }
+// Keep the normal measure card for hidden, non-percentage and missing results.
+function performance(x) {
+  const current = x.trend.at(-1)?.v;
+  if (x.key !== 'delivered' || x.hidden || !Number.isFinite(current) || !Number.isFinite(x.line))
+    return H`<a href="#measures-${x.key}" ${tip(x.name, `Target  ${x.target}`, x.does)}><span class="row between"><strong>${x.name}</strong>${U.state(x.state)}</span><small>${x.hidden ? '' : H`<b>${x.value}</b> `}${x.period}. Target: ${x.target}</small></a>`;
+  const gap = Math.round((x.line - current) * 100) / 100;
+  return H`<a class="deliveryScore ${x.state === 'Red' ? 'critical' : ''}" href="#measures-${x.key}" ${tip(x.name, x.text, x.does)}>
+    <span class="deliverySeal">${icon('deliveries')}</span>
+    <span class="deliveryLabel"><strong>${x.name}</strong><small>${x.period}</small></span>
+    <b class="deliveryRate">${x.value}</b>
+    <span class="deliveryTrack"><span><strong>Target ${x.target}</strong><small>${gap > 0 ? `${gap} percentage ${gap === 1 ? "point" : "points"} below target` : ""}</small></span>
+      <i aria-hidden="true" style="--score:${current}%;--goal:${x.line}%"></i></span>
+    ${U.state(x.state)}${icon('next')}
+  </a>`;
+}
 function today() {
   const S = C.state, a = C.ageing(), m = monthOf(S.today), p = S.periods.find(x => x.m === m), money = can('margin.view'), costs = can('cost.view'), over = sum(a, x => x.overdue), owed = sum(a, x => x.total), m1 = month(m).split(' ')[0];
   const f = p && (p.st === 'locked' ? p.snap : C.figures(p)), sold = f ? f.sales + (f.unbilled || 0) : 0, prev = S.periods.filter(x => x.m < m && x.snap).sort((x, y) => x.m < y.m ? 1 : -1)[0], todo = queue(), mine = todo.filter(q => q.mine), others = todo.filter(q => !q.mine);
@@ -7948,19 +8038,19 @@ function today() {
   const held = sum(visible, l => l.h), blocked = sum(visible.filter(l => l.st !== 'good'), l => l.q - l.h), onHand = sum(visible, l => l.q);
   const split = [['Available', onHand - held - blocked], ['Held for orders', held], ['Blocked', blocked]];
   // A long list beside the chart would pull the chart out of shape.
-  const jobs = H`<section class="panel wait ${money ? 'beside' : ''} ${long ? 'w12' : money ? 'w4' : 'w6 long'}" data-g="decide"><h2>For you to do · ${mine.length} ${mine.length === 1 ? "priority" : "priorities"}</h2>${mine.length ? '' : H`<p class="empty">Nothing waits for you.</p>`}<div class="roll deskJobs ${long ? 'lists' : ''}" tabindex="0" role="group" aria-label="For you to do">${mine.length ? H`<div>${mine.map(q => H`<div class="deskPriority">${U.job(q)}</div>`)}</div>` : ''}${others.length ? H`<details class="otherDesks"><summary>Waiting at other desks · ${others.length}</summary>${others.slice(0, few).map(U.job)}${others.length > few ? H`<details><summary>and ${others.length - few} more</summary>${others.slice(few).map(U.job)}</details>` : ''}</details>` : ''}</div></section>`;
+  const jobs = H`<section class="panel wait ${money ? 'beside' : ''} ${long ? 'w12' : money ? 'w4' : 'w6 long'}" data-g="decide"><h2 class="priorityTitle">${icon("counts")}For you to do <span>${mine.length} ${mine.length === 1 ? "priority" : "priorities"}</span></h2>${mine.length ? '' : H`<p class="empty">Nothing waits for you.</p>`}<div class="roll deskJobs ${long ? 'lists' : ''}" tabindex="0" role="group" aria-label="For you to do">${mine.length ? H`<div>${mine.map(q => H`<div class="deskPriority">${U.job(q)}</div>`)}</div>` : ''}${others.length ? H`<details class="otherDesks"><summary>Waiting at other desks · ${others.length}</summary>${others.slice(0, few).map(U.job)}${others.length > few ? H`<details><summary>and ${others.length - few} more</summary>${others.slice(few).map(U.job)}</details>` : ''}</details>` : ''}</div></section>`;
   return page('Today', `${new Date(S.today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`, H`
 ${G.ui.tour.on && G.ui.tour.step === 0 ? welcome() : ''}${U.blindOf()}
-${sign.length ? H`<section class="off" aria-label="Measures that need you">${sign.map(x => H`<a href="#measures-${x.key}" ${tip(x.name, `Target  ${x.target}`, x.does)}><span class="row between"><strong>${x.name}</strong>${U.state(x.state)}</span><small>${x.hidden ? '' : H`<b>${x.value}</b> `}${x.period}. Target: ${x.target}</small></a>`)}</section>` : ''}
+${sign.length ? H`<section class="off" aria-label="Measures that need you">${sign.map(performance)}</section>` : ''}
 ${U.sheets('Today', [['today', 'Today', H`<div class="bento">
 ${long ? jobs : ''}${money ? H`<section class="panel sold ${long ? 'w12' : 'w8'}" data-g="today"><h2>Sold in ${m1}</h2><div class="hero"><b>${show(sold)}</b><span>SGD before GST${f.unbilled ? `, of which ${show(f.unbilled)} the platforms are invoiced for at month-end` : ''}</span></div>${soldChart(m, sold)}</section>` : ''}
 ${long ? '' : jobs}
-${costs ? H`<section class="panel gem ${money ? 'w4' : 'w6'}" data-g="inventory"><h2>Stock</h2><div class="mid"><b>${show(toCents(C.stockValue()))}</b><span>SGD at landed cost, ${num(units)} units</span></div><div class="bar tall">${whs.map(x => H`<i class="s${x.n + 1}" style="width:${x.v / all * 100}%" ${tip(x.w.name, `SGD ${show(x.v)}`, `${Math.round(x.v / all * 100)}% of the stock`)}></i>`)}</div><dl class="kv dots">${whs.map(x => H`<dt><i class="s${x.n + 1}"></i>${x.w.name}</dt><dd>${show(x.v)}</dd>`)}</dl><a class="more" href="#inventory">Stock report</a></section>` : H`<section class="panel gem w6 inventoryMix" data-g="inventory"><h2>Stock</h2>
+${costs ? H`<section class="panel gem ${money ? 'w4' : 'w6'}" data-g="inventory"><h2>${icon("stock")}Stock</h2><div class="mid"><b>${show(toCents(C.stockValue()))}</b><span>SGD at landed cost, ${num(units)} units</span></div><div class="bar tall">${whs.map(x => H`<i class="s${x.n + 1}" style="width:${x.v / all * 100}%" ${tip(x.w.name, `SGD ${show(x.v)}`, `${Math.round(x.v / all * 100)}% of the stock`)}></i>`)}</div><dl class="kv dots">${whs.map(x => H`<dt><i class="s${x.n + 1}"></i>${x.w.name}</dt><dd>${show(x.v)}</dd>`)}</dl><a class="more" href="#inventory">Stock report</a></section>` : H`<section class="panel gem w6 inventoryMix" data-g="inventory"><h2>${icon("stock")}Stock</h2>
 <div class="mid"><b>${num(onHand)}</b><span>units on hand · ${C.counting().length ? 'visible warehouses only' : C.many(T('wh').length, 'warehouse')}</span></div>
 <div class="bar tall" aria-hidden="true">${split.map(([, q], i) => H`<i class="s${i + 1}" style="width:${100 * q / Math.max(1, onHand)}%"></i>`)}</div>
 <dl class="kv dots">${split.map(([label, q], i) => H`<dt><i class="s${i + 1}"></i>${label}</dt><dd>${num(q)}</dd>`)}</dl>
 <a class="more" href="#stock">Open stock</a></section>`}
-<section class="panel gem ${money ? 'w4' : 'w6'}" data-g="finance"><h2>Customers owe us</h2><div class="mid"><b>${show(owed)}</b><span>SGD, ${over ? H`<em class="late">${show(over)} past the agreed date</em>` : 'nothing is late'}</span></div><div class="hbars">${age.map(([t, v], n) => H`<span>${t}</span><div ${tip(t, `SGD ${show(v)}`, `${Math.round(v / Math.max(1, sum(age, x => x[1])) * 100)}% of what is open`)}><i class="o${n + 1}" style="width:${v / most * 100}%"></i></div><span class="num">${v ? k(v) : '0'}</span>`)}</div>${sum(a, x => x.credit) ? H`<small>Less ${show(sum(a, x => x.credit))} that came in and is not matched to an invoice yet.</small>` : ''}<a class="more" href="#debtors">Debtors</a></section>
+<section class="panel gem ${money ? 'w4' : 'w6'}" data-g="finance"><h2>${icon("debtors")}Customers owe us</h2><div class="mid"><b>${show(owed)}</b><span>SGD, ${over ? H`<em class="late">${show(over)} past the agreed date</em>` : 'nothing is late'}</span></div><div class="hbars">${age.map(([t, v], n) => H`<span>${t}</span><div ${tip(t, `SGD ${show(v)}`, `${Math.round(v / Math.max(1, sum(age, x => x[1])) * 100)}% of what is open`)}><i class="o${n + 1}" style="width:${v / most * 100}%"></i></div><span class="num">${v ? k(v) : '0'}</span>`)}</div>${sum(a, x => x.credit) ? H`<small>Less ${show(sum(a, x => x.credit))} that came in and is not matched to an invoice yet.</small>` : ''}<a class="more" href="#debtors">Debtors</a></section>
 ${money ? H`<section class="panel gem w4" data-g="orders"><h2>${m1} so far</h2><dl class="kv big"><dt>Gross margin<small>platform sales included</small></dt><dd>${f.margin_with_unbilled_pct ?? f.gross_margin_pct ?? 0}%</dd><dt>GST to pay<small>as far as this app sees it</small></dt><dd>${show((f.gst_boxes || {})[8] || 0)}</dd><dt>Stock written down<small>damaged, expired or below cost</small></dt><dd>${show(f.nrv || 0)}</dd>${prev ? H`<dt>Sold in ${month(prev.m).split(' ')[0]}<small>the whole month</small></dt><dd>${show(prev.snap.sales)}</dd>` : ''}</dl><a class="more" href="#journal">See every transaction</a></section>` : ''}
 </div>`], ['shelf', 'Shelf, dates and late payers', H`<div class="bento"><section class="panel w12" data-g="setup"><div class="row between"><h2>On the shelf now</h2><small>One block is one batch. Its height is the number of units.</small></div>${shelf()}</section>
 <section class="panel w6" data-g="inventory"><h2>Expires soonest</h2>${soon.length ? soon.map(l => { const n = days(S.today, l.exp); return H`<a class="item" href="#product-${l.p}">${pic(prod(l.p))}<span><strong>${prod(l.p).name}</strong><small>${num(l.q)} units at ${wh(l.w).code}, batch ${l.b}</small></span><span class="chip ${n <= S.set.expiry_alert_days ? 'bad' : 'warn'}">${n <= 0 ? 'expired' : C.many(n, 'day')}</span></a>`; }) : H`<p class="empty">No batch is close to its date.</p>`}</section>
