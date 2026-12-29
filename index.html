@@ -635,6 +635,49 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
 @media(max-width:1420px){.financeLedger .ledgerFilters{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:780px){.financeLedger .ledgerFilters{grid-template-columns:repeat(2,minmax(0,1fr))}.financeLedger .ledgerFilters label:first-of-type{grid-column:1/-1}}
 @media(max-width:385px){.financeLedger .ledgerFilters{grid-template-columns:1fr}}
+/* Keep the page as the vertical scroll surface. Overflow on the grid is horizontal only. */
+@media screen {
+  .main{max-width:none}
+  #main[data-at=ledger]>.head,#main[data-at=journal]>.head,.main #main[data-at=today]>.head{margin-bottom:8px;padding-block:7px}
+  .financeLedger .scroll{max-height:none;overflow-x:auto}
+  .financeLedger .tabs.wrap,#main[data-at=journal] .tabs.wrap{margin:0 0 6px;gap:5px}
+  .financeLedger .ledgerFilters{display:flex;flex-wrap:wrap;align-items:end;gap:6px 9px;margin:6px 0}
+  .financeLedger .ledgerFilters>label{flex:1 1 122px;gap:2px}
+  .financeLedger .ledgerFilters>label:first-of-type{flex:2 1 190px}
+  .financeLedger .ledgerFilters>label:has(input[type=date]){flex:0 1 144px}
+  .financeLedger .ledgerFilters>label:has(input[name=query]){flex:2 1 172px}
+  .financeLedger .ledgerFilters .row{min-height:34px;gap:8px}
+  .financeLedger .ledgerSummary{gap:4px 14px;margin:6px 0}
+  .financeLedger .ledgerSummary .soft{margin-right:auto}
+  .financeLedger .ledgerHelp[open]{flex-basis:100%}
+  .financeLedger .figs{margin:6px 0 9px;gap:8px}
+  .financeLedger .figs .fig{padding:8px 12px;gap:3px}
+  .financeLedger>.panel{padding:9px 13px;margin:0 0 8px}
+  .financeLedger>.panel>.scroll>table>tbody>tr>td{padding-block:6px;vertical-align:middle}
+  .financeLedger .ledgerDescription,.financeLedger .ledgerReason{white-space:normal;overflow-wrap:anywhere;min-width:105px}
+  .financeLedger .ledgerDescription{min-width:162px}
+  .financeLedger td:nth-child(3){min-width:110px}
+  .financeLedger td .paymentSource,.financeLedger td details{margin:0}
+  .financeLedger .ledgerDescription>small{margin-right:6px}
+  .financeLedger button[data-ledger-line]{margin:0 0 0 4px}
+  .financeLedger .panel.entry{padding:10px}
+  #main[data-at=journal] .entry{padding:9px 13px;margin-bottom:8px}
+  #main[data-at=journal] .pane{max-height:none}
+}
+@media screen and (min-width:1000px) {
+  .main{padding-inline:16px}
+  .top .who select{max-width:195px}
+  .financeLedger .figs .fig{flex-direction:row-reverse;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .financeLedger .figs .fig b{font-size:19px}
+  .financeLedger .ledgerFilters :is(input,select,button){padding-block:4px;min-height:34px}
+}
+@media screen and (max-width:780px) {
+  .financeLedger .ledgerFilters>label:first-of-type{flex-basis:100%}
+  .financeLedger .ledgerFilters>label:has(input[type=date]){flex:1 1 130px}
+  .financeLedger .ledgerFilters .row{min-height:42px}
+  .financeLedger button[data-ledger-line]{display:block;margin:3px 0 0}
+  .financeLedger .ledgerSummary .soft{flex-basis:100%;order:3}
+}
 </style>
 </head>
 <body>
@@ -3870,6 +3913,12 @@ const unpack = p => {
     if (!p.next && c.includes('id')) next[n] = Math.max(0, ...t[n].map(x => x.id));
   }
   for (const n of EXTRA) t[n] = t[n] || [];
+  // Old demos only stored the array order. Assign each old entry a stable number once.
+  // Missing actor or input time is left unknown rather than inferred from the document.
+  if (t.ar) {
+    next.ar = Math.max(next.ar || 0, ...t.ar.map(e => e.id || 0));
+    for (const e of t.ar) if (!e.id) e.id = ++next.ar;
+  }
   return { ...p, t, next };
 };
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -3904,14 +3953,21 @@ const stamp = () => `${S.today} ${String(Math.floor(S.minute / 60)).padStart(2, 
 const audit = (text, ref) => add('log', { at: stamp(), by: S.user, text, ref: ref || null });
 
 // ---- who may do what ----------------------------------------------------------------------------
-const ROLES = { R1: 'Invoice approver', R2: 'Inventory updater', R3: 'Invoice handler', R4: 'Finance handler', R5: 'Inventory auditor', R6: 'Admin / ops', R7: 'Management viewer' };
+// Only the browser sandbox has this identity. No server account or API session is created.
+const uatUser = { id: 9001, name: 'UAT Super User', role: 'UAT' };
+const useUser = id => {
+  if (Number(id) === uatUser.id && !T('users').some(u => u.id === uatUser.id))
+    T('users').push({ ...uatUser });
+  S.user = get('users', Number(id)).id;
+};
+const ROLES = { UAT: 'UAT Super User', R1: 'Invoice approver', R2: 'Inventory updater', R3: 'Invoice handler', R4: 'Finance handler', R5: 'Inventory auditor', R6: 'Admin / ops', R7: 'Management viewer' };
 const PERM = {
   'inbound.manage': ['R2'], 'inbound.cost': ['R2', 'R4'], 'stock.move': ['R2'], 'stock.count': ['R2', 'R5'], 'orders.manage': ['R3'], 'delivery.record': ['R2', 'R3'], 'order.form': ['R3', 'R6'], approve: ['R1'],
   look: ['R1', 'R7'], 'finance.manage': ['R4'], 'fx.manage': ['R4'], 'prices.request': ['R4', 'R3'], 'masterdata.manage': ['R6'], admin: ['R6'],
   'margin.view': ['R1', 'R4', 'R6', 'R7'], 'cost.view': ['R1', 'R2', 'R4', 'R5', 'R6', 'R7'],
 };
 const me = () => get('users', S.user);
-const can = p => (PERM[p] || []).includes(me().role);
+const can = p => Array.isArray(PERM[p]) && (me().role === 'UAT' || PERM[p].includes(me().role));
 const need = p => { if (!can(p)) throw new Rule('role', `${ROLES[me().role]} may not do this. Switch to ${PERM[p].map(r => T('users').find(u => u.role === r).name).join(' or ')}.`); };
 
 // ---- small look-ups -------------------------------------------------------------------------------
@@ -4019,7 +4075,7 @@ function reserveLine(l, w) {
     if (!want) break;
     const take = Math.min(want, free(lot));
     lot.h += take; want -= take;
-    T('res').push({ ol: l.id, lot: lot.id, q: take, st: 'active', until: holdUntil(S.today) });
+    T('res').push({ ol: l.id, lot: lot.id, q: take, st: 'active', until: holdUntil(S.today), at: stamp(), by: S.user });
   }
 }
 /** Two working days. Saturday and Sunday do not count: an order of Friday afternoon would lose its goods before anyone is back. */
@@ -4033,7 +4089,7 @@ function holdUntil(from) {
 /** Units that are on a truck to another store. They stay in the books of the store they left until somebody unloads them. */
 const onRoad = () => T('trf').filter(t => t.st === 'loaded'), roadOf = lot => sum(onRoad(), t => sum(T('trl').filter(l => l.t === t.id && l.lot === lot.id), l => l.q));
 const holders = lot => [...new Set([...T('res').filter(r => r.lot === lot.id && r.st === 'active').map(r => get('orders', get('ol', r.ol).o).ref), ...onRoad().filter(t => T('trl').some(l => l.t === t.id && l.lot === lot.id)).map(t => t.ref)])];
-const release = l => T('res').filter(r => r.ol === l.id && r.st === 'active').forEach(r => { get('lots', r.lot).h -= r.q; r.st = 'released'; });
+const release = l => T('res').filter(r => r.ol === l.id && r.st === 'active').forEach(r => { get('lots', r.lot).h -= r.q; r.st = 'released'; r.releasedAt = stamp(); r.releasedBy = S.user; });
 
 const addLayer = (p, w, on, q, c, src, sl = null, prov = 0, par = null, m = null) => add('layers', { p, w, on, in: q, left: q, c, prov: prov ? 1 : 0, sl, src, par, m: m && m.id });
 const fifo = (p, w) => T('layers').filter(l => l.p === p && l.w === w && l.left > 0).sort((a, b) => a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id);
@@ -4066,7 +4122,7 @@ function stake(x) {
   for (const l of T('cl').filter(l => l.c === c.id)) { const p = get('lots', l.lot).p, d = l.got - l.book; if (d < 0) { v -= previewCost(p, c.w, -d, skip[p] || 0).value; skip[p] = (skip[p] || 0) - d; } else if (d > 0) v += d * lastCost(p, c.on); }
   return toCents(v);
 }
-const record = (t, p, w, lot, q, v, on, ref, why = null, ol = null) => add('moves', { t, on, p, w, lot, q, v, ref, why, ol, by: S.user });
+const record = (t, p, w, lot, q, v, on, ref, why = null, ol = null) => add('moves', { t, on, p, w, lot, q, v, ref, why, ol, by: S.user, at: stamp() });
 
 /** The first day on which these units were there, or null when they were there all along. */
 function tooEarly(lot, q, on) {
@@ -4106,7 +4162,7 @@ function shipReserved(l, on, ref) {
   const old = held.map(r => get('lots', r.lot)).find(x => x.exp && x.exp <= on);
   if (old) throw new Rule('stock.expired', `${prod(l.p).sku}: batch ${old.b} reached its best-before date on ${day(old.exp)} while it was held. Send this back and hold another batch.`);
   let v = 0;
-  for (const r of held) { v += issue(get('lots', r.lot), r.q, l.free ? 'free_issue' : 'sale', on, ref, null, true, l.id); r.st = 'consumed'; }
+  for (const r of held) { v += issue(get('lots', r.lot), r.q, l.free ? 'free_issue' : 'sale', on, ref, null, true, l.id); r.st = 'consumed'; r.consumedBy = S.user; r.consumedAt = stamp(); }
   return v;
 }
 /** The batches of an order line that are still with the customer, the last units out first. */
@@ -5163,7 +5219,7 @@ function returnCredit(l, o, q, on) {
   const cgst = part('cgst', tax - div((base - earned) * rate, 10000));
   const fields = sub === left.sub ? left : { sub, gst, com, cgst };
   const total = fields.sub + fields.gst - fields.com - fields.cgst;
-  if (total <= 0 || total > i.bal) throw new Rule('return.review', 'There is a payment or a credit to review. Record the return alone and ask Finance.');
+  if (total <= 0) throw new Rule('return.review', 'No taxable amount remains to credit.');
   return { i, fields, total };
 }
 function customerReturn(olId, q, cond, why, on, batch = null, withCredit = false) {
@@ -5193,6 +5249,7 @@ function customerReturn(olId, q, cond, why, on, batch = null, withCredit = false
       on, st: 'issued', deliv: 0, why: `Return ${ref}`, returnRef: ref, returnLine: l.id, returnQty: q });
     post('credit_note', i.c, i.id, on, n.no, -total);
     i.bal -= total;
+    freeSurplus(i);
     r.credit = n;
     audit(`${n.no} issued for ${ref} under the demo return rule`, `invoice-${i.id}`);
   }
@@ -5957,6 +6014,38 @@ function sendBack(i, why) {
   Object.assign(i, { st: 'draft', back: why });
   audit(`${i.draft} sent back: ${why}`, `invoice-${i.id}`);
 }
+function checkPaidCancellation(i, except) {
+  if (i.kind !== 'b2b' || i.st !== 'issued' || !i.no || i.on < S.base || i.bal >= i.total || i.fee ||
+      !T('ral').some(a => a.i === i.id && a.v > 0) || T('notes').some(n => n.i === i.id && n.id !== except && ['pending', 'issued'].includes(n.st))) {
+    throw new Rule('cancel.paid', 'Use this for a paid or part-paid direct invoice with no freight or other notes. Review other cases with Finance.');
+  }
+  if (deliveryOf(i) || invLines(i).some(l => l.ret)) throw new Rule('cancel.delivered', 'Use the return procedure for delivered or returned goods.');
+}
+function requestPaidCancellation(i, reason) {
+  need('finance.manage');
+  if (!filled(reason)) throw new Rule('cancel.reason','Give the reason for the cancellation.');
+  checkPaidCancellation(i);
+  const note = requestNote(i, 'credit', i.sub, 'Cancel paid invoice · ' + reason);
+  note.cancelForPayment = true;
+  return note;
+}
+function completePaidCancellation(i,n) {
+  checkPaidCancellation(i,n.id);
+  if (n.total !== i.total) throw new Rule('cancel.amount','The credit must match the full original invoice.');
+  assertOpen(S.today);
+  n.on = S.today;
+  const ref = nextNo('RET', S.today, 3);
+  for (const line of invLines(i)) {
+    const ol = get('ol', line.ol);
+    const back = takeBack(ol, line.q, 'good', 'customer_return', S.today, ref, n.why);
+    ol.ret = ol.q; ol.cogs = 0; line.ret = line.q;
+    for (const lot of back.lots) add('rets', {ref, ol:ol.id, lot:lot.lot, q:lot.q, cond:'good', why:n.why, v:lot.v, on:S.today, i:i.id, by:S.user, at:stamp()});
+  }
+  n.cancellationReturn = ref;
+  ordersOf(i).forEach(o => { o.st = 'cancelled'; });
+  audit(`${i.no} cancelled with a full credit and goods returned on ${ref}`, `invoice-${i.id}`);
+}
+
 function assertCancellable(i) {
   if (i.st !== 'issued' || i.kind === 'opening') throw new Rule('invoice.state', 'Only an issued invoice can be cancelled.');
   if (i.bal !== i.total) throw new Rule('invoice.paid', 'Money or a note is already matched to this invoice. Use a credit note.');
@@ -6052,6 +6141,7 @@ function decide(id, yes, note) {
       if (n.kind === 'bad_debt' && -v > i.bal) throw new Rule('note.over', 'The customer paid in the meantime. Only what is still open can be written off.');
       if (i.st !== 'issued') throw new Rule('note.cancelled', `${i.no} was cancelled in the meantime. Refuse this note: there is nothing left to correct.`);
       if (n.kind === 'credit' && n.sub > creditable(i, ['issued'], n.id).sub) throw new Rule('note.over', 'Another credit note or a bad debt was booked in the meantime. Together they are more than the invoice.');
+      if (n.cancelForPayment) completePaidCancellation(i, n);
       n.st = 'issued'; n.no = nextNo({ credit: 'CN', debit: 'DN', bad_debt: 'BD' }[n.kind], n.on); i.bal += v;
       post({ credit: 'credit_note', debit: 'debit_note', bad_debt: 'bad_debt' }[n.kind], n.c, n.i, n.on, n.no, v);
       freeSurplus(i);
@@ -6069,6 +6159,7 @@ function decide(id, yes, note) {
     const gone = al.map(a => get('inv', a.i)).find(i => i.st !== 'issued');
     if (gone) throw new Rule('receipt.invoice', `${gone.no} was cancelled after this payment. Sort that out first.`);
     al.forEach(a => { get('inv', a.i).bal += a.v; });
+    r.invoices = [...new Set(al.map(a => a.i))];
     drop('ral', a => a.r === d);
     Object.assign(r, { left: 0, rev: S.today });
     post('receipt_rev', r.c, null, S.today, r.ref, r.v);
@@ -6160,7 +6251,99 @@ function platformDraft(c, from, to, note) {
 }
 
 // ---- debtors ---------------------------------------------------------------------------------------------------------------------
-const post = (kind, c, i, on, ref, v) => { assertOpen(on); T('ar').push({ c, i, kind, on, ref, v }); };
+const post = (kind, c, i, on, ref, v) => {
+  assertOpen(on);
+  return add('ar', { c, i, kind, on, ref, v, by: S.user, at: stamp(), remarks: [] });
+};
+// A correction never edits the posted amount. The comment stays alongside the original row.
+function annotate(id, remark, reference) {
+  const e = get('ar', id);
+  if (!(e.kind === 'invoice' && can('orders.manage'))) need('finance.manage');
+  if (!filled(remark)) throw new Rule('ledger.remark', 'Add a reason for this change.');
+  let what = String(remark).trim().slice(0, 500);
+  if (filled(reference) && reference !== e.reference) {
+    need('finance.manage');
+    if (!['receipt', 'adjustment'].includes(e.kind)) throw new Rule('ledger.auto', 'Its reference comes from the source document.');
+    const payment = e.kind === 'receipt' && T('rcpt').find(r => r.c === e.c && r.ref === e.ref);
+    const next = String(reference).trim().slice(0, 80);
+    if (payment) {
+      if (T('rcpt').some(r => r !== payment && !r.rev && r.c === e.c && bankKey(r.bank) === bankKey(next))) throw new Rule('receipt.duplicate', 'This bank reference is already in use.');
+      what = `Bank reference changed from ${payment.bank || 'blank'} to ${next}. ${what}`;
+      payment.bank = next;
+    } else {
+      what = `Reference changed from ${e.reference || 'blank'} to ${next}. ${what}`;
+    }
+    e.reference = next;
+  }
+  (e.remarks ||= []).push({ by: S.user, at: stamp(), what });
+  audit(`Customer entry ${e.id}: ${what}`, `debtor-${e.c}`);
+}
+// Standalone adjustments are carried outside open invoices. Tally records their other side.
+const adjustmentCodes = {'AD-SML':'Small difference', 'AD-ENT':'Data entry error', 'AD-SET':'Set off against what we owe', 'AD-OUT':'External invoice', 'AD-OTH':'Other'};
+function adjustment(customer, on, signed, offset, reason, reference, remark, external, reasonCode = '') {
+  need('finance.manage');
+  const c = cust(customer).id;
+  if (!isDay(on) || on < S.base || on > S.today) throw new Rule('ledger.date', 'Use an open date from go-live through today.');
+  if (!Number.isSafeInteger(signed) || !signed || !filled(reason)) throw new Rule('ledger.adjustment', 'Enter a non-zero amount and a reason.');
+  if (!['opening', 'platform_fees', 'bad_debts', 'bank', 'bank_charges', 'period_cost'].includes(offset)) throw new Rule('ledger.offset', 'Select an offset account.');
+  if (offset === 'opening') {
+    if (on !== S.base) throw new Rule('ledger.opening', 'An opening balance belongs on the go-live date.');
+    if (T('ar').some(e => e.c === c && (e.on < S.base || e.kind === 'opening' || e.offset === 'opening'))) throw new Rule('ledger.opening', 'This customer already has a ledger before go-live or an opening balance.');
+  }
+  if (reasonCode && (!Object.hasOwn(adjustmentCodes, reasonCode) || (reasonCode === 'AD-SET' && signed > 0))) throw new Rule('ledger.reason', 'Select a valid reason. A set-off must be a credit.');
+  if (offset !== 'opening' && !filled(reference)) throw new Rule('ledger.reference', 'Use a unique reference for this adjustment.');
+  if (filled(reference) && T('ar').some(e => e.c === c && e.kind === 'adjustment' && bankKey(e.reference) === bankKey(reference))) throw new Rule('ledger.duplicate', 'This adjustment reference already exists for this customer.');
+  assertOpen(on);
+  const e = post('adjustment', c, null, on, nextNo('ADJ', on), signed);
+  Object.assign(e, { offset, reasonCode, reason: offset === 'opening' ? 'Opening balance' : reason, reference: reference || '', external: external || '' });
+  if (filled(remark)) annotate(e.id, remark);
+  audit(`${e.ref} ${e.reason} for ${cust(c).name}`, `debtor-${c}`);
+  return e;
+}
+const adjustments = c => sum(T('ar').filter(e => e.c === c && e.kind === 'adjustment'), e => e.v);
+const residual = c => adjustments(c) + sum(T('rcpt').filter(r => r.c === c && !r.rev), r => r.short || 0);
+function receiveSelected(c, amount, on, how, bank, ids, settleAll, remark, external) {
+  need('finance.manage');
+  const chosen = [...new Set(ids.map(Number))].map(id => get('inv', id));
+  if (chosen.some(i => i.c !== c.id || i.st !== 'issued' || i.bal <= 0 || i.on > on)) throw new Rule('receipt.invoice', 'Choose open invoices for this customer on the receipt date.');
+  const due = sum(chosen, i => i.bal);
+  if (chosen.length > 1 && !settleAll) throw new Rule('receipt.group', 'Only select multiple invoices when all of them are to be closed.');
+  if (chosen.length && settleAll && due !== amount && !filled(remark)) throw new Rule('receipt.difference', `You selected ${show(due)}. Say why the amount is different before marking these invoices paid.`);
+  if (!chosen.length && settleAll) throw new Rule('receipt.invoice', 'Select an invoice to mark paid.');
+  if (chosen.length && filled(external)) throw new Rule('receipt.external', 'Use an external invoice number only for a payment without an internal invoice.');
+  // {} explicitly means no automatic allocation. One receipt owns all invoice references.
+  const r = receipt(c, amount, on, how, bank, {});
+  r.invoices = chosen.map(i => i.id);
+  if (settleAll && amount < due) {
+    r.short = due - amount;
+    r.left += r.short;
+  }
+  allocate(r, Object.fromEntries(chosen.map(i => [i.id, settleAll ? i.bal : Math.min(amount, i.bal)])));
+  const row = T('ar').find(e => e.kind === 'receipt' && e.c === c.id && e.ref === r.ref);
+  if (filled(external)) row.external = external;
+  if (filled(remark)) annotate(row.id, remark);
+  return r;
+}
+
+function rematchPayment(entryId, invoiceId, reason) {
+  need('finance.manage');
+  const e = get('ar',entryId), r = T('rcpt').find(r => r.ref === e.ref && r.c === e.c);
+  if (!filled(reason) || e.kind !== 'receipt' || !r || r.rev || r.paid || r.of || r.short || e.external ||
+    pending('receipt.fee',r.id) || pending('receipt.refund',r.id) || pending('receipt.reverse',r.id))
+    throw new Rule('receipt.rematch','Only a simple active payment can be matched again. Give the reason.');
+  assertOpen(e.on);
+  const old = T('ral').filter(a => a.r === r.id);
+  if (old.some(a => a.v < 0 || get('inv',a.i).st !== 'issued')) throw new Rule('receipt.link','Review credits and cancelled invoices before changing this payment.');
+  const next = invoiceId && get('inv',invoiceId);
+  if (next && (next.c !== r.c || next.st !== 'issued' || next.on > e.on || next.bal <= 0 && !old.some(a => a.i === next.id))) throw new Rule('receipt.invoice','Use an open invoice for this customer on the payment date.');
+  const prior = old.map(a => get('inv', a.i).no).join(', ') || 'on account';
+  for (const a of old) get('inv',a.i).bal += a.v;
+  drop('ral', a => a.r === r.id);
+  r.left = r.v;
+  r.invoices = next ? [next.id] : [];
+  if (next) allocate(r, {[next.id]:Math.min(next.bal,r.v)});
+  annotate(e.id, `Invoice link changed from ${prior} to ${next ? next.no : 'on account'}. ${reason}`);
+}
 /** A platform pays out less than it owes and keeps its fees. The debt falls by all of it, the fee is our cost. */
 /** The bank writes FT 1234, the next person types ft1234. It is the same payment. */
 const bankKey = v => low(v).replace(/\s+/g, '');
@@ -6242,7 +6425,9 @@ function freeSurplus(i) {
     const n = Math.min(-i.bal, by[id]);
     if (n <= 0) continue;
     T('ral').push({ r: id, i: i.id, v: -n });
-    get('rcpt', id).left += n; i.bal += n;
+    const paid = get('rcpt', id), reduced = Math.min(n, paid.short || 0);
+    if (reduced) paid.short -= reduced;
+    paid.left += n - reduced; i.bal += n;
   }
 }
 /** Money goes back to the customer. The bank pays it, a second person confirms it here. */
@@ -6318,6 +6503,11 @@ function ageing(only) {
     if (i.due < S.today && i.bal > 0) { r.overdue += i.bal; r.oldest = Math.max(r.oldest, days(i.due, S.today)); }
   }
   for (const x of T('rcpt').filter(r => r.left > 0 && (!only || r.c === only))) { const r = row(x.c); r.credit += x.left; r.total -= x.left; }
+  for (const c of T('cust')) {
+    if (only && only !== c.id) continue;
+    const other = residual(c.id);
+    if (other) { const r = row(c.id); r.other = other; r.total += other; }
+  }
   return Object.values(rows).sort((a, b) => b.overdue - a.overdue || b.total - a.total);
 }
 function statement(c, from, to) {
@@ -6330,7 +6520,7 @@ const theirOrder = i => i.kind === 'consolidated' && i.from ? `Sales ${day(i.fro
 /** What a customer checks against their own books: every open invoice with the number of their order. Adds up to the ageing. */
 function openItems(c) {
   const rows = T('inv').filter(i => i.c === c && i.st === 'issued' && i.bal !== 0).sort((a, b) => a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id).map(i => ({ i, late: Math.max(0, days(i.due, S.today)) })), credit = sum(T('rcpt').filter(r => r.c === c && r.left > 0), r => r.left);
-  return { rows, credit, total: sum(rows, r => r.i.bal) - credit };
+  return { rows, credit, other: residual(c), total: sum(rows, r => r.i.bal) - credit + residual(c) };
 }
 /** What was last agreed or sent. It comes from the promises and reminders, so nobody keeps it by hand. */
 // A dispute stands first: it explains why nobody is reminding.
@@ -6343,7 +6533,7 @@ function said(c) {
   if (r && !(p && (p.at || '') >= (r.sent || ''))) return `${r.how === 'WhatsApp' ? 'WhatsApp' : 'Reminder'} sent ${day((r.sent || S.today).slice(0, 10), false)}${r.by_user ? ` by ${get('users', r.by_user).name}` : ''}`;
   return p ? `${{ kept: 'Paid as promised,', open: 'Promised', broken: 'Promise broken:' }[promise(p)]} SGD ${show(p.v)} by ${day(p.on, false)}${p.note ? `: ${p.note}` : ''}` : '';
 }
-const controlDiff = () => sum(T('ar'), e => e.v) - (sum(T('inv').filter(i => i.st === 'issued'), i => i.bal) - sum(T('rcpt'), r => r.left));
+const controlDiff = () => sum(T('ar'), e => e.v) - (sum(T('inv').filter(i => i.st === 'issued'), i => i.bal) - sum(T('rcpt'), r => r.left) + sum(T('cust'), c => residual(c.id)));
 function remindersDue() {
   const until = addDays(S.today, S.set.reminder_days_before), by = {};
   T('inv').filter(i => i.st === 'issued' && !i.disp && i.bal > 0 && i.due <= until).sort((a, b) => a.due < b.due ? -1 : 1).forEach(i => { (by[i.c] = by[i.c] || []).push(i); });
@@ -6362,7 +6552,7 @@ function rests(c, stage) {
   return r && until > S.today && STAGES.indexOf(stage) <= STAGES.indexOf(r.stage) ? { until, r } : null;
 }
 const remindedLately = r => { const x = rests(r.c, r.stage); return x && doubt('reminder.again', `${cust(r.c).name} already got a reminder on ${day(x.r.sent.slice(0, 10))}${x.r.by_user ? ` by ${get('users', x.r.by_user).name}` : ''}${x.r.v ? `, for SGD ${show(x.r.v)}` : ''}.`, 'They should hear from us again'); };
-const lessCredit = (c, all) => { const credit = sum(T('rcpt').filter(r => r.c === c), r => r.left), inv = [...all]; let rest = credit; while (inv.length && rest >= inv[0].bal) rest -= inv.shift().bal; return { inv, credit, total: sum(all, i => i.bal) - credit }; };
+const lessCredit = (c, all) => { const credit = Math.max(0, sum(T('rcpt').filter(r => r.c === c), r => r.left) - Math.max(0, residual(c))) + Math.max(0, -residual(c)), inv = [...all]; let rest = credit; while (inv.length && rest >= inv[0].bal) rest -= inv.shift().bal; return { inv, credit, total: sum(all, i => i.bal) - credit }; };
 /** kept: the money came in after it was said. open: the day is still ahead. broken: the day has passed without it. */
 const promise = p => sum(T('rcpt').filter(r => r.c === p.c && !r.rev && r.on >= (p.at || S.today).slice(0, 10)), r => r.v) >= p.v ? 'kept' : p.on >= S.today ? 'open' : 'broken';
 
@@ -6412,7 +6602,7 @@ const ACCOUNTS = {
   free_goods: ['Samples and Free Goods', 'expense', 'Given away without a sale: marketing'], write_offs: ['Stock Written Off', 'expense', 'Damaged, expired, destroyed'], count_differences: ['Stock Count Differences', 'expense', 'Found or missing at the count'],
   stock_writedown: ['Stock Write-down', 'expense', 'Change of the provision this month'], bad_debts: ['Bad Debts', 'expense', 'Customers who will not pay'], period_cost: ['Storage and Warehouse', 'expense', 'Never part of stock cost'],
 };
-const ENTRY_KINDS = { invoice: 'Invoices', cancelled: 'Cancelled', credit_note: 'Credit notes', debit_note: 'Debit notes', bad_debt: 'Bad debts', platform_out: 'Platform goods out', dispatch: 'Goods out', return: 'Returns', goods_in: 'Goods in', late_cost: 'Late cost', transfer: 'Transfers', write_off: 'Written off', count: 'Counts', receipt: 'Payments', receipt_rev: 'Payments reversed', refund: 'Refunds', supplier_bill: 'Supplier bills', supplier_credit: 'Supplier credits', cost_bill: 'Freight and storage bills', opening: 'Opening balances' };
+const ENTRY_KINDS = { adjustment: 'Adjustments', invoice: 'Invoices', cancelled: 'Cancelled', credit_note: 'Credit notes', debit_note: 'Debit notes', bad_debt: 'Bad debts', platform_out: 'Platform goods out', dispatch: 'Goods out', return: 'Returns', goods_in: 'Goods in', late_cost: 'Late cost', transfer: 'Transfers', write_off: 'Written off', count: 'Counts', receipt: 'Payments', receipt_rev: 'Payments reversed', refund: 'Refunds', supplier_bill: 'Supplier bills', supplier_credit: 'Supplier credits', cost_bill: 'Freight and storage bills', opening: 'Opening balances' };
 const TAX_BOX = { SR: 1, ZR: 2, OS: 0 };
 const supplierBill = s => toCents(convert(sum(shipLines(s), l => l.uq * l.up) + (s.extra || 0), s.fx));   // the quantity on the invoice, not what arrived
 /** The day a bill counts in the books, which is not always the day printed on it. */
@@ -6460,6 +6650,10 @@ function entries(from, to) {
     const i = get('inv', n.i), name = `${cust(n.c).name}: ${n.why}`, s = n.kind === 'credit' ? 1 : -1, com = n.com || 0, cg = n.cgst || 0;
     if (n.kind === 'bad_debt') { put(`nt|${n.id}`, n.on, n.no, 'bad_debt', name, [['bad_debts', n.total * 100, ''], ['debtors', -n.total * 100, '']]); continue; }
     put(`nt|${n.id}`, n.on, n.no, `${n.kind}_note`, name, [[n.deliv ? 'delivery' : i.kind === 'consolidated' ? 'sales_marketplace' : 'sales_b2b', n.sub], ['gst_output', n.gst], ['debtors', -n.total], ['commission', -com], ['gst_unclaimed', -cg]].map(l => [l[0], s * l[1] * 100, '']), 'core', { [TAX_BOX[i.tax || 'SR']]: -s * n.sub, 6: -s * n.gst });
+  }
+  for (const e of T('ar').filter(e => e.kind === 'adjustment' && within(e.on))) {
+    put('adjust|' + e.id, e.on, e.ref, 'adjustment', cust(e.c).name + ' · ' + e.reason,
+      [['debtors', e.v * 100, ''], [e.offset, -e.v * 100, '']], e.offset === 'opening' ? 'before' : 'tally');
   }
   T('ar').filter(e => e.kind === 'opening' && within(e.on)).forEach(e => put(`ob|${e.ref}|${e.c}`, e.on, e.ref, 'opening', `${cust(e.c).name}: open at go-live`, [['debtors', e.v * 100, ''], ['opening', -e.v * 100, '']], 'tally'));
   for (const r of T('rcpt')) {
@@ -6624,10 +6818,10 @@ function moveTo(d) {
   return out;
 }
 
-G.Core = { Rule, boot, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
+G.Core = { Rule, boot, useUser, uatUser, adjustmentCodes, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   saveReport, assertLast, deliveryLeft, prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, handInIt, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment, amendShipment, cancelShipment, noFreight, live,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, stillHere, setAside, maybeAlong, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, updateHead, removeLine, lineBlocker, holdUntil, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, deliveryOf, stillThere, refusals, stillOut, onTheWay, withoutPaper, refusedOut, unproven, recordDelivery, addPaper, takeDeliveryBack, decide,
-  platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
+  requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
   setRate, askRate, together, billTwin, dispute, daysDisputed, longDisputes, DISPUTE_DAYS, piecesIn, placesIn, portalState, whereOff, hear, calledOff, openCall, calledOffOrders, platformNews, askOrder, orderDoubts, unknownPlace, alone, handOver, heldSince, unanswered, stillHeld, letGo, askLost, remindedLately, askChange, withdraw,
   arrive, offTruck, onRoad, stopBatch, stopped, askLift, oldReturn, leftOut, trace, whoHas, recalls, counting, aboutCount, batchKey, entered, doubt, settled, answering, saysWhy, askedOn, unseen, seeAnswer, payee, payeeOf, partyOf, accountsOf, strangeAccount, keepAccount, notToPay, permit, inOurName, waitingGst, whyWaits, stands, askBillBack, billCredit, billName, goodsOf, askReceiptBack, receiptStuck, loose, firmOf, num };
 })(globalThis);
@@ -7011,8 +7205,8 @@ const V = {
   not_accepted: ['Goods a customer did not accept at delivery', ['dlr'], () => T('dlr').map(x => { const d = get('dlv', x.d), i = inv(d.i); return { invoice: num(i), customer: c(i.c), date: d.on, product: p(line(x.ol).p), units: x.q, not_back_yet: d.void ? 0 : C.stillOut(x), reason: d.note }; })],
   notes: ['Credit notes, debit notes and bad debts', ['notes'], () => T('notes').map(x => ({ note: x.no, kind: x.kind, customer: c(x.c), invoice: num(inv(x.i)), date: x.on, amount: m2(x.sub), gst: m2(x.gst), total: m2(x.total), reason: x.why, status: x.st }))],
   debtors: ['What each customer owes today. Age counts from the invoice date, overdue from their own terms', ['ar'], () => C.ageing().map(r => ({ customer: r.c.name, pays_in_days: r.c.days, days_0_to_30: m2(r.b0), days_31_to_60: m2(r.b30), days_61_to_90: m2(r.b60), over_90: m2(r.b90), days_91_to_120: m2(r.b91_120), over_120: m2(r.b120), payments_not_matched: m2(r.credit), owes: m2(r.total), overdue: m2(r.overdue), oldest_days_late: r.oldest, credit_limit: m2(r.c.limit) }))],
-  debtor_entries: ['Every line of the debtor ledger. A minus means the customer owes less', ['ar'], () => T('ar').map(x => ({ customer: c(x.c), date: x.on, kind: x.kind, document: x.ref, amount: m2(x.v) }))],
-  payments: ['Money received, and the invoices it paid', ['rcpt', 'ral'], () => T('rcpt').map(x => ({ payment: x.ref, customer: c(x.c), date: x.on, amount: m2(x.v), how: x.how, bank_text: x.bank, bank_or_platform_fee: m2(x.fee || 0), not_matched_yet: m2(x.left), paid: T('ral').filter(a => a.r === x.id).map(a => `${num(inv(a.i))}: ${m2(a.v)}`).join(', ') }))],
+  debtor_entries: ['Every line of the debtor ledger. A minus means the customer owes less', ['ar'], () => T('ar').map(x => ({ customer: c(x.c), date: x.on, kind: x.kind, document: x.ref, amount: m2(x.v) })), {}, 'finance.manage'],
+  payments: ['Money received, and the invoices it paid', ['rcpt', 'ral'], () => T('rcpt').map(x => ({ payment: x.ref, customer: c(x.c), date: x.on, amount: m2(x.v), how: x.how, bank_text: x.bank, bank_or_platform_fee: m2(x.fee || 0), not_matched_yet: m2(x.left), paid: T('ral').filter(a => a.r === x.id).map(a => `${num(inv(a.i))}: ${m2(a.v)}`).join(', ') })), {}, 'finance.manage'],
   promises: ['Customers who said when they will pay', ['prom'], () => T('prom').map(x => ({ customer: c(x.c), will_pay_on: x.on, amount: m2(x.v), note: x.note, state: C.promise(x) }))],
   reminders: ['Payment reminders written here', ['rem'], () => T('rem').map(x => ({ customer: c(x.c), by: x.how, stage: x.stage, status: x.st, subject: x.subject, text: x.body }))],
   platform_reports: ['Monthly settlement reports of the platforms', ['rep'], () => T('rep').map(x => ({ platform: c(x.c), from: x.from, to: x.to, product: p(x.p), units: x.q, value: m2(x.v) }))],
@@ -7777,7 +7971,7 @@ function invoices() {
   const l = some('inv', T('inv').filter(i => i.kind !== 'opening').slice().sort((a, b) => b.id - a.id), i => H`<tr data-href="invoice-${i.id}"><td>${link('invoice-' + i.id, label(i))}</td><td>${cust(i.c).name}</td><td>${day(i.on, false) || 'not issued'}</td><td>${day(i.due, false)}</td><td class="num">${show(i.total)}</td><td class="num">${i.st === 'issued' ? show(i.bal) : ''}</td><td>${chip(i.st)}${i.kind === 'b2b' && i.st === 'issued' ? H`<br><small>${arrived(i)}</small>` : ''}</td></tr>`);
   return page('Invoices', 'A number is given only when an invoice is approved, so a draft that is sent back or thrown away leaves no gap.', panel('', H`${table(['Invoice', 'Customer', 'Date', 'Due', ['Total SGD', 1], ['Open SGD', 1], 'Status'], l.rows)}${l.more}`));
 }
-const KS = { invoice: 'Invoice', opening: 'Opening balance', receipt: 'Payment', credit_note: 'Credit note', debit_note: 'Debit note', bad_debt: 'Written off', receipt_rev: 'Payment reversed', reversal: 'Invoice cancelled', refund: 'Paid back' };
+const KS = { adjustment:'Adjustment', invoice: 'Invoice', opening: 'Opening balance', receipt: 'Payment', credit_note: 'Credit note', debit_note: 'Debit note', bad_debt: 'Written off', receipt_rev: 'Payment reversed', reversal: 'Invoice cancelled', refund: 'Paid back' };
 function invoicePage(id) {
   const i = get('inv', id), c = cust(i.c), a = can('margin.view') && i.kind !== 'opening' ? C.analyse(i) : null, ls = C.invLines(i), hist = T('appr').filter(x => x.t === 'invoice' && x.d === i.id).reverse(), en = T('ar').filter(e => e.i === i.id), pod = C.deliveryOf(i), cr = G.ui.credit && G.ui.credit.i === i.id ? G.ui.credit : null, set = C.state.set;
   // An issued paper keeps the words of its own day. A draft shows what it would say today.
@@ -7787,8 +7981,10 @@ ${ls.length ? panel('', H`<details class="print"><summary>See it as the customer
 ${panel('Who did what', H`<ul class="log">${pod ? H`<li>Delivered ${day(pod.on)}, received by ${pod.who}, recorded by ${who(pod.by)}</li>` : ''}<li>Prepared by ${who(i.by)}${i.made ? `, ${day(i.made.slice(0, 10), false)} ${i.made.slice(11)}` : ''}</li>${hist.map(x => H`<li>${C.LABELS[x.a]}: ${chip(x.st)} ${x.dec ? `by ${who(x.dec)}, ${day(String(x.at).slice(0, 10), false)}` : `asked by ${who(x.by)}`}${x.note && H`<br><small>${x.note}</small>`}</li>`)}${i.ok && !hist.some(x => x.dec) ? H`<li>Approved by ${who(i.ok)}</li>` : ''}</ul>`)}</div>
 <div>${panel('', H`<dl class="kv">${i.fee ? H`<dt>Delivery</dt><dd>${show(i.fee)}</dd>` : ''}<dt>Subtotal</dt><dd>${show(i.sub)}</dd><dt>${C.rateOf(i) ? `GST ${C.rateOf(i) / 100}%` : C.TAX[i.tax]}</dt><dd>${show(i.gst)}</dd>${i.com ? H`<dt>Less commission ${i.cpct / 100}%</dt><dd>-${show(i.com)}</dd><dt>Less GST on commission</dt><dd>-${show(i.cgst)}</dd>` : ''}<dt class="sum">Total SGD</dt><dd class="sum">${show(i.total)}</dd>${i.no && i.st === 'issued' ? H`<dt>Still open</dt><dd>${show(i.bal)}</dd><dt>Due</dt><dd>${day(i.due)}</dd>` : ''}${a ? H`<dt>Gross margin</dt><dd>${show(a.gm)} (${a.pct ?? 0}%)</dd>${a.com ? H`<dt>After commission</dt><dd>${show(a.net)} (${a.net_pct}%)</dd>` : ''}${a.free ? H`<dt>Free goods at cost</dt><dd>${show(a.free)}</dd>` : ''}` : ''}</dl>`)}
 ${i.kind === 'b2b' && i.st === 'issued' ? panel('Proof of delivery', pod ? H`<p>Received by ${pod.who} on ${day(pod.on)}. ${pod.paper ? 'The signed paper is there.' : H`<span class="chip warn">signed paper missing</span>`}</p><a class="btn sm" href="#delivery-${i.id}">Open</a>` : H`<p>The goods left on ${day(i.on)}. Nobody confirmed yet that they arrived.</p><a class="btn sm ${can('delivery.record') ? 'go' : ''}" href="#delivery-${i.id}">${can('delivery.record') ? 'Record the delivery' : 'Open'}</a>`) : ''}
+${i.kind === 'b2b' && i.on >= C.state.base && i.st === 'issued' && !i.fee && i.bal < i.total && !pod && can('finance.manage') ? panel('', H`<details><summary>Cancel with a full credit</summary><p>For an undelivered invoice with a payment. Approval returns the goods and keeps the money as customer credit.</p>${form('ledgerCancel', H`${field('Reason','why','',{req:1})}<button class="btn stop">Request cancellation credit</button>`,{id:i.id,c:'stack'})}</details>`) : ''}
 ${i.no ? G.UI.books(i.no, ...T('notes').filter(n => n.i === i.id && n.no).map(n => n.no)) : ''}
-${en.length ? panel('Account', table(null, en.map(e => H`<tr><td>${KS[e.kind]}<span class="sku">${e.ref}</span></td><td>${day(e.on, false)}</td><td class="num">${show(e.v)}</td></tr>`))) : ''}
+${(can('orders.manage') || can('finance.manage')) && en.find(e => e.kind === 'invoice') && panel('Follow-up', H`${en.filter(e => e.kind === 'invoice').map(e => H`${(e.remarks || []).map(a => H`<p>${a.at} · ${who(a.by)} · ${a.what}</p>`)}${form('ledgerRemark', H`${field('Add a remark','remark','',{req:1})}<button class="btn sm">Save remark</button>`, {id:e.id,c:'stack'})}`)}`)}
+${can('finance.manage') && en.length ? panel('Account', table(null, en.map(e => H`<tr><td>${KS[e.kind]}<span class="sku">${e.ref}</span></td><td>${day(e.on, false)}</td><td class="num">${show(e.v)}</td></tr>`))) : ''}
 ${['draft', 'submitted'].includes(i.st) && i.kind === 'b2b' && can('finance.manage') ? panel('', H`<details ${i.tax !== 'SR' ? 'open' : ''}><summary>GST on this invoice</summary>${form('tax', H`${select('Treatment', 'code', Object.entries(C.TAX), i.tax)}${field('Why no GST, and where the proof is', 'why', i.twhy || '')}<button class="btn">Save</button>`, { id: i.id, c: 'stack' })}</details>`) : ''}
 ${i.st === 'issued' && can('finance.manage') ? panel('', H`<details ${cr ? 'open' : ''}><summary>Credit note, debit note or bad debt</summary>${form('note', H`${select('Kind', 'kind', [['credit', 'Credit, customer owes less'], ['debit', 'Debit, customer owes more'], ['bad_debt', 'Bad debt, will never be paid']])}${select('What it corrects', 'about', [['goods', 'Goods'], ['delivery', `Delivery charge${i.cpct ? ', no commission on it' : ''}`]])}${field('Amount before GST. Bad debt: the open amount', 'sub', cr ? C.fixed(cr.sub, 2) : '', { dec: 1, req: 1 })}${field('Reason', 'why', cr ? cr.why : '', { req: 1 })}<button class="btn go">Send for approval</button>`, { id: i.id, c: 'stack' })}</details><div style="margin-top:8px">${btn('dispute', i.disp ? 'Dispute is settled' : 'Customer disputes this', { c: 'sm', d: { id: i.id } })}</div>`) : ''}
 ${i.st === 'issued' && i.kind !== 'opening' && (can('orders.manage') || can('finance.manage')) ? panel('', H`<details><summary>Cancel this invoice</summary><p class="soft">${i.kind === 'b2b' ? 'Stock, cost and the debt are reversed. The number stays used.' : 'The debt and the sales are reversed and the orders go back to the platform month, so the invoice can be made again. The goods stay with the platform. The number stays used.'}</p>${form('askCancel', H`${field('Reason', 'why', '', { req: 1 })}<button class="btn stop">Ask to cancel</button>`, { id: i.id, c: 'stack' })}</details>`) : ''}</div></div>`, H`${chip(i.st)}${i.disp ? H`<span class="chip bad">Disputed${C.daysDisputed(i) ? `, ${many(C.daysDisputed(i), 'day')} in all` : ''}</span>` : ''}${C.ordersOf(i).slice(0, 3).map(o => H`<a class="btn sm" href="#order-${o.id}">Order ${o.po}</a>`)}${i.st === 'submitted' && can('approve') ? H`<a class="btn go sm" href="#approvals-${i.id}">Decide</a>` : ''}`);
@@ -7899,7 +8095,7 @@ ${panel('Receivables by customer', [pocketLedger(rows), table(['Customer', ['Ter
 }
 function debtorPage(id) {
   const c = cust(id), S = C.state, a = C.ageing(c.id)[0] || {}, may = can('finance.manage'), open = C.openInvoices(c.id), st = C.statement(c.id, addDays(S.today, -60), S.today), cr = T('rcpt').filter(r => r.c === c.id && r.left > 0), pr = T('prom').filter(p => p.c === c.id), paid = T('rcpt').filter(r => r.c === c.id).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id).slice(0, 6);
-  return page(c.name, `${c.days ? `${many(c.days, 'day')} of credit` : 'Cash on delivery'}${c.limit !== null && c.limit !== undefined ? `, limit SGD ${show(c.limit)}` : ''}`, H`<div class="figs">${fig(show(a.total || 0), 'Owes, SGD')}${fig(show(a.overdue || 0), a.overdue ? `Overdue, oldest ${many(a.oldest, 'day')}` : 'Overdue', a.overdue ? 'bad' : 'good')}${a.credit ? fig(show(a.credit), 'Paid, not matched yet', 'warn') : ''}</div><div class="split">${sheets('Invoices or statement', [['open', `Open invoices ${open.length || ''}`, form('receipt', panel('Open invoices', H`${table(['Invoice', 'Date', 'Due', ['Open', 1], ...(may ? [['Pay now', 1]] : [])], open.map(i => H`<tr><td>${link('invoice-' + i.id, i.no)}${C.theirOrder(i) && H`<span class="sku">their order ${C.theirOrder(i)}</span>`}${i.disp ? H`<br><span class="chip bad">Disputed</span>` : ''}${i.kind === 'b2b' ? H`<br><small><a href="#delivery-${i.id}">${!C.deliveryOf(i) ? 'delivery not confirmed' : arrived(i) + (C.deliveryOf(i).paper ? ', signed' : '')}</a></small>` : ''}</td><td>${day(i.on)}</td><td>${day(i.due, false)}${i.due < S.today ? H` <span class="chip bad">${many(days(i.due, S.today), 'day')} late</span>` : ''}</td><td class="num"><b>${show(i.bal)}</b>${i.bal !== i.total ? H`<br><small>of ${show(i.total)}</small>` : ''}</td>${may && H`<td class="num"><input name="a.${i.id}" inputmode="decimal" aria-label="Amount for ${i.no}"></td>`}</tr>`), { empty: 'Nothing open.' })}${may && H`<div class="fields" style="margin-top:16px;align-items:end">${field('Money received, SGD', 'amount', '', { dec: 1, req: 1 })}${field('On', 'on', S.today, { type: 'date', max: S.today, req: 1 })}${select('How', 'how', [['paynow', 'PayNow'], ['transfer', 'Bank transfer'], ['cheque', 'Cheque'], ['cash', 'Cash']])}${field('Bank reference', 'bank')}${field('Bank charge', 'chg', '', { dec: 1 })}${C.isPlatform(c) ? H`${field('Fees kept back, before GST', 'fee', '', { dec: 1 })}${field('GST on those fees', 'fgst', '', { dec: 1 })}` : ''}<button class="btn go">Record payment</button></div><small>Leave “Pay now” empty to settle the oldest invoices first. “Bank charge” is what a bank kept on the way, SGD 30 and 5% at most.${C.isPlatform(c) ? ' Enter what reached the bank and the fees the platform kept. Together they settle the invoice.' : ''}</small>`}`), { id: c.id })],
+  return page(c.name, `${c.days ? `${many(c.days, 'day')} of credit` : 'Cash on delivery'}${c.limit !== null && c.limit !== undefined ? `, limit SGD ${show(c.limit)}` : ''}`, H`<div class="figs">${fig(show(a.total || 0), 'Owes, SGD')}${fig(show(a.overdue || 0), a.overdue ? `Overdue, oldest ${many(a.oldest, 'day')}` : 'Overdue', a.overdue ? 'bad' : 'good')}${a.credit ? fig(show(a.credit), 'Paid, not matched yet', 'warn') : ''}</div><div class="split">${sheets('Invoices or statement', [['open', `Open invoices ${open.length || ''}`, form('receipt', panel('Open invoices', H`${table(['Invoice', 'Date', 'Due', ['Open', 1], ...(may ? [['Pay now', 1]] : [])], open.map(i => H`<tr><td>${link('invoice-' + i.id, i.no)}${C.theirOrder(i) && H`<span class="sku">their order ${C.theirOrder(i)}</span>`}${i.disp ? H`<br><span class="chip bad">Disputed</span>` : ''}${i.kind === 'b2b' ? H`<br><small><a href="#delivery-${i.id}">${!C.deliveryOf(i) ? 'delivery not confirmed' : arrived(i) + (C.deliveryOf(i).paper ? ', signed' : '')}</a></small>` : ''}</td><td>${day(i.on)}</td><td>${day(i.due, false)}${i.due < S.today ? H` <span class="chip bad">${many(days(i.due, S.today), 'day')} late</span>` : ''}</td><td class="num"><b>${show(i.bal)}</b>${i.bal !== i.total ? H`<br><small>of ${show(i.total)}</small>` : ''}</td>${may && H`<td class="num"><input name="a.${i.id}" inputmode="decimal" aria-label="Amount for ${i.no}"></td>`}</tr>`), { empty: 'Nothing open.' })}${may && H`<div class="fields" style="margin-top:16px;align-items:end">${field('Money received, SGD', 'amount', '', { dec: 1, req: 1 })}${field('On', 'on', S.today, { type: 'date', max: S.today, req: 1 })}${select('How', 'how', [['paynow', 'PayNow'], ['transfer', 'Bank transfer'], ['cheque', 'Cheque'], ['cash', 'Cash']])}${field('Bank reference', 'bank')}${field('Bank charge', 'chg', '', { dec: 1 })}${C.isPlatform(c) ? H`${field('Fees kept back, before GST', 'fee', '', { dec: 1 })}${field('GST on those fees', 'fgst', '', { dec: 1 })}` : ''}${select('If no invoices are selected','matching',[['account','Keep on account'],['oldest','Apply to oldest invoices']])}<button class="btn go">Record payment</button></div><small>Enter an amount beside each invoice or select how to handle unallocated funds. “Bank charge” is what a bank kept on the way, SGD 30 and 5% at most.${C.isPlatform(c) ? ' Enter what reached the bank and the fees the platform kept. Together they settle the invoice.' : ''}</small>`}`), { id: c.id })],
 may && ['statement', 'Statement', panel('Statement, last 60 days', table(['Date', 'What', ['Amount', 1], ['Balance', 1]], [H`<tr class="free"><td>${day(addDays(S.today, -60))}</td><td>Balance brought forward</td><td></td><td class="num">${show(st.opening)}</td></tr>`, ...st.rows.map(e => H`<tr><td>${day(e.on)}</td><td>${KS[e.kind]}<span class="sku">${e.ref}</span></td><td class="num">${show(e.v)}</td><td class="num">${show(e.run)}</td></tr>`)]))]])}
 <div class="roll pane" tabindex="0" role="group" aria-label="Promises, payments and reminders">${may ? H`${cr.map(r => panel('', H`<p>${r.ref}: SGD ${show(r.left)} is not matched to an invoice.</p>${open.length ? btn('allocate', 'Match to the oldest', { d: { id: r.id } }) : ''}${C.pending('receipt.refund', r.id) ? H`<p class="soft">A refund waits for an approver.</p>` : H`<details style="margin-top:12px"><summary>Paid back to the customer</summary>${form('refund', H`<div class="fields">${field('Amount, SGD', 'v', C.fixed(r.left, 2), { dec: 1, req: 1 })}${field('On', 'on', S.today, { type: 'date', max: S.today, req: 1 })}</div>${field('Why', 'why', '', { req: 1 })}<button class="btn">Send for approval</button>`, { id: r.id, c: 'stack', style: 'margin-top:8px' })}</details>`}`))}${panel('Promise to pay', H`${pr.map(p => { const k = C.promise(p); return flag({ kept: 'ok', open: 'info', broken: 'stop' }[k], `SGD ${show(p.v)} by ${day(p.on, false)}. ${p.note || ''}`, { kept: 'Kept', open: 'Promised', broken: 'Promise broken' }[k]); })}${form('promise', H`<div class="fields">${field('On', 'on', '', { type: 'date', min: S.today, req: 1 })}${field('Amount', 'v', '', { dec: 1, req: 1 })}</div>${field('Note', 'note')}<button class="btn">Save promise</button>`, { id: c.id, c: 'stack', style: 'margin-top:12px' })}`)}${paid.length ? panel('Last payments', paid.map(r => H`<details><summary>${r.ref}, ${day(r.on, false)}, SGD ${show(r.v)}${r.rev ? H` <span class="chip bad">Reversed</span>` : C.pending('receipt.reverse', r.id) ? H` <span class="chip warn">Reversal waits</span>` : ''}</summary>${r.rev || C.pending('receipt.reverse', r.id) ? '' : form('reverse', H`<label>Why<input name="why" placeholder="Cheque bounced, wrong customer" required></label><button class="btn stop">Ask to reverse</button>`, { id: r.id, c: 'stack' })}</details>`)) : ''}${open.length ? panel('Reminder', H`<div class="row">${btn('remind', 'Draft email', { c: 'ai', d: { id: c.id, how: 'email' } })}${btn('remind', 'Draft WhatsApp', { d: { id: c.id, how: 'WhatsApp' } })}</div>`) : ''}` : ''}</div></div>`, may && H`<a class="btn" href="#ledger-customer~${c.id}">Customer ledger</a>${open.length ? btn('excel', H`${icon('download')}Statement`, { d: { what: 'statement', key: c.id } }) : ''}`);
 }
@@ -8268,10 +8464,6 @@ function shelf() {
   return H`<div class="shelves">${T('wh').map(w => { const ls = lots.filter(l => l.w === w.id).sort((a, b) => sort.indexOf(a.p) - sort.indexOf(b.p) || (a.exp < b.exp ? -1 : 1)); return H`<div class="shelf" style="flex-grow:${Math.max(8, ls.length)};--n:${ls.length}"><div class="boards">${ls.map((l, i) => H`<a class="lot ${state(l)} ${i && ls[i - 1].p !== l.p ? 'next' : ''}" href="#product-${l.p}" style="--h:${Math.max(3, l.q / top * 100)}%" aria-label="${says(l).filter(Boolean).join(', ')}" ${tip(...says(l))}><i></i></a>`)}</div><div class="row between"><b>${w.code}</b><small>${w.name}, ${num(sum(ls, l => l.q))} units</small></div></div>`; })}</div>
 <div class="legend"><span><i class="fine"></i>Keeps longer than ${S.set.expiry_watch_days} days</span><span><i class="watch"></i>Within ${S.set.expiry_watch_days} days: ${count('watch')}</span><span><i class="soon"></i>Within ${S.set.expiry_alert_days} days: ${count('soon')}</span><span><i class="bad"></i>Damaged, blocked or expired: ${count('bad')}</span></div>`;
 }
-function welcome() {
-  const row = T('prod').slice(0, 10);
-  return H`<section class="hello"><div><h2>From a box of papers to a closed month.</h2><p>A working back office for a food importer, with invented data. Follow one shipment through every desk in about ten minutes.</p><div class="row">${btn('tourAt', 'Start the guided tour', { c: 'go', d: { k: 0 } })}${btn('tourEnd', 'Look around first')}</div></div><div class="stage" aria-hidden="true">${row.map(p => pic(p))}</div></section>`;
-}
 // Keep the normal measure card for hidden, non-percentage and missing results.
 function performance(x) {
   const current = x.trend.at(-1)?.v;
@@ -8298,8 +8490,8 @@ function today() {
   const split = [['Available', onHand - held - blocked], ['Held for orders', held], ['Blocked', blocked]];
   // A long list beside the chart would pull the chart out of shape.
   const jobs = H`<section class="panel wait ${money ? 'beside' : ''} ${long ? 'w12' : money ? 'w4' : 'w6 long'}" data-g="decide"><h2 class="priorityTitle">${icon("counts")}For you to do <span>${mine.length} ${mine.length === 1 ? "priority" : "priorities"}</span></h2>${mine.length ? '' : H`<p class="empty">Nothing waits for you.</p>`}<div class="roll deskJobs ${long ? 'lists' : ''}" tabindex="0" role="group" aria-label="For you to do">${mine.length ? H`<div>${mine.map(q => H`<div class="deskPriority">${U.job(q)}</div>`)}</div>` : ''}${others.length ? H`<details class="otherDesks"><summary>Waiting at other desks · ${others.length}</summary>${others.slice(0, few).map(U.job)}${others.length > few ? H`<details><summary>and ${others.length - few} more</summary>${others.slice(few).map(U.job)}</details>` : ''}</details>` : ''}</div></section>`;
-  return page('Today', `${new Date(S.today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}`, H`
-${G.ui.tour.on && G.ui.tour.step === 0 ? welcome() : ''}${U.blindOf()}
+  return page('Today', '', H`
+${U.blindOf()}
 ${sign.length ? H`<section class="off" aria-label="Measures that need you">${sign.map(performance)}</section>` : ''}
 ${U.sheets('Today', [['today', 'Today', H`<div class="bento">
 ${long ? jobs : ''}${money ? H`<section class="panel sold ${long ? 'w12' : 'w8'}" data-g="today"><h2>Sold in ${m1}</h2><div class="hero"><b>${show(sold)}</b><span>SGD before GST${f.unbilled ? `, of which ${show(f.unbilled)} the platforms are invoiced for at month-end` : ''}</span></div>${soldChart(m, sold)}</section>` : ''}
@@ -8339,7 +8531,8 @@ const TYPE = a => C.ACCOUNTS[a][1];
 const impact = e => { const s = f => toCents(sum(e.lines.filter(l => f(l[0])), l => l[1])); return { stock: s(a => ['stock', 'stock_provision'].includes(a)), profit: -s(a => ['income', 'expense'].includes(TYPE(a))), gst: -s(a => ['gst_output', 'gst_input'].includes(a)), debtors: s(a => a === 'debtors') }; };
 const IMPACT = { stock: 'Stock', profit: 'Profit', gst: 'GST to pay', debtors: 'Customers owe' };
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + show(Math.abs(v));
-const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? show(toCents(Math.abs(l[1]))) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'Core export' : 'Manual in Tally'}</span></div>
+const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? show(toCents(Math.abs(l[1]))) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'Core export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required'}</span></div>
+${can('finance.manage') && U.journalTrace?.(e)}
 ${table(['Ledger', ['Debit', 1], ['Credit', 1]], e.lines.map(l => H`<tr><td class="${l[1] < 0 ? 'cr' : ''}">${can('finance.manage') ? link('ledger-account~' + l[0] + '~' + monthOf(e.date) + '~' + monthEnd(e.date), C.ACCOUNTS[l[0]][0]) : C.ACCOUNTS[l[0]][0]}${l[2] && H` <small>${l[2]}</small>`}</td><td class="num">${side(l, true)}</td><td class="num">${side(l, false)}</td></tr>`))}
 <div class="impact">${Object.entries(IMPACT).filter(([n]) => i[n]).map(([n, t]) => H`<span>${t} <b>${signed(i[n])}</b></span>`)}${Object.entries(e.box).filter(([b, v]) => v && b !== '8').map(([b, v]) => H`<span>${b === '0' ? 'Outside GST' : `F5 box ${b}`} <b>${signed(v)}</b></span>`)}</div></section>`; };
 /** The entries of one document, for the page of that document. */
@@ -8363,10 +8556,10 @@ ${U.sheets('The whole month', [['tally', 'Into Tally', panel('The month in Tally
 const two = c => C.fixed(c, 2);
 const FILES = {
   inventory: on => { const r = report(on), cost = can('cost.view'), money = x => cost ? [C.fixed(x.unit, 4), two(x.v), two(x.off), two(x.v - x.off)] : []; return [`Stock-${on}`, [{ name: 'Stock', title: `${C.state.set.company}. Stock at the end of ${day(on)}`, head: ['SKU', 'Product', ...r.W.map(w => w.code), 'Units', 'Units per carton', ...(cost ? ['Unit cost SGD', 'At cost SGD', 'Written down SGD', 'Net SGD'] : [])], rows: r.rows.map(x => [x.p.sku, x.p.name, ...x.by, x.q, x.p.ctn, ...money(x)]), foot: ['Total', '', ...r.W.map((w, n) => sum(r.rows, x => x.by[n])), r.q, '', ...(cost ? ['', two(r.v), two(r.off), two(r.v - r.off)] : [])] }, ...(cost ? [{ name: 'Written down or at risk', head: ['SKU', 'Product', 'Warehouse', 'Batch', 'Best before', 'Units', 'At cost SGD', 'Written down SGD', 'Why'], rows: r.nr.rows.map(x => [prod(x.p).sku, prod(x.p).name, wh(x.w).code, x.b, x.exp || '', x.q, two(x.cost), two(x.off), x.why]) }] : [])]]; },
-  journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Booked by'], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'Tally file' : 'By hand in Tally'])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
+  journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...(can('finance.manage') && U.journalTraceHead || [])], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'Tally file' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required', ...(can('finance.manage') && U.journalTraceValues?.(e) || [])])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
   tally: key => { C.need('margin.view'); return [`Tally-${key}`, C.tallyFiles(C.state.periods.find(x => x.m.startsWith(key)))]; },
   /** What the customer checks against their own books. */
-  statement: id => { C.need('finance.manage'); const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
+  statement: id => { C.need('finance.manage'); const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.other ? [['', 'Other debit or credit', '', '', two(x.other), '', '']] : []), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
   debtors: () => { const l = C.ageing(); return [`Debtors-${C.state.today}`, [{ name: 'Debtors', title: `What customers owe on ${day(C.state.today)}`, head: ['Code', 'Customer', 'Terms, days', '0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD', 'Overdue SGD', 'Oldest, days late', 'Last word'], rows: l.map(r => [r.c.code, r.c.name, r.c.days, ...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(x => two(r[x])), two(-r.credit), two(r.total), two(r.overdue), r.oldest, C.lastWord(r.c.id)]), foot: ['Total', '', '', ...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(x => two(sum(l, r => r[x]))), two(-sum(l, r => r.credit)), two(sum(l, r => r.total)), two(sum(l, r => r.overdue)), '', ''] }, { name: 'Open invoices', head: ['Invoice', 'Their order', 'Customer', 'Date', 'Due', 'Total SGD', 'Open SGD', 'Disputed'], rows: T('inv').filter(i => i.st === 'issued' && i.bal).map(i => [i.no, C.theirOrder(i), cust(i.c).name, i.on, i.due, two(i.total), two(i.bal), i.disp ? 'yes' : '']) }]]; },
 };
 const need = () => C.need('margin.view');
@@ -8383,26 +8576,38 @@ Object.assign(U.screens, { today, inventory, journal });
 // Account amounts are ten-thousandths of SGD. AR amounts in the engine are cents.
 const C = G.Core, U = G.UI, { H, page, panel, table, link, btn, select, field, fig, flag } = U;
 const { T, sum, day, show, fixed, can } = C;
-const modes = [['account', 'By account'], ['customer', 'Customer ledger'], ['stock', 'Stock ledger']];
-const titles = { invoice: 'Invoice', opening: 'Opening', receipt: 'Payment received', credit_note: 'Credit note', debit_note: 'Debit note', bad_debt: 'Written off', receipt_rev: 'Payment reversed', reversal: 'Invoice cancelled', refund: 'Paid back' };
+const modes = [['all', 'All ledger lines'], ['account', 'By account'], ['customer', 'Customer ledger'], ['stock', 'Stock ledger']];
+const titles = { adjustment: 'Adjustment', invoice: 'Invoice', opening: 'Opening', receipt: 'Payment received', credit_note: 'Credit note', debit_note: 'Debit note', bad_debt: 'Written off', receipt_rev: 'Payment reversed', reversal: 'Invoice cancelled', refund: 'Paid back' };
 const exact = n => n % 100 ? fixed(n, 4) : show(n / 100);
 const balance = n => exact(Math.abs(n)) + (n < 0 ? ' Cr' : n > 0 ? ' Dr' : '');
 const total = a => sum(a, r => r.v);
 const pack = values => values.map(x => encodeURIComponent(x || '').replaceAll('~', '%7E')).join('~');
 const read = x => { try { return decodeURIComponent(x); } catch { return ''; } };
-const route = (mode, item, from, to, query, kind, site) => 'ledger-' + pack([mode, item, from, to, query, kind, site]);
-const controls = ['mode', 'item', 'from', 'to', 'query', 'kind', 'site'];
+const route = (mode, item, from, to, query, kind, site, reason) => 'ledger-' + pack([mode, item, from, to, query, kind, site, reason]);
+const controls = ['mode', 'item', 'from', 'to', 'query', 'kind', 'site', 'reason'];
 U.ledgerHash = data => route(...controls.map(k => data.get(k)));
 const validDay = (s, start, end) => /^\d{4}-\d\d-\d\d$/.test(s) && s >= start && s <= end && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
 const match = (items, f) => {
   const hits = items.filter(f);
   return hits.length === 1 ? hits[0] : null;
 };
-const origin = e => e.by === 'core' ? 'Core export' : e.by === 'before' ? 'Opening' : 'Manual in Tally';
+const origin = e => e.by === 'core' ? 'Core export' : e.by === 'before' ? 'Opening' : 'Tally · manual entry required';
 const byTime = (a, b) => a.on.localeCompare(b.on) || a.id - b.id;
 
 function source(e) {
   const ref = e.ref;
+  if (e.kind === 'adjustment') {
+    const a = match(T('ar'), x => x.ref === ref && x.kind === 'adjustment');
+    if (a) return link(route('customer', a.c, '', '', ref), 'Open adjustment');
+  }
+  if (e.kind === 'return') {
+    const r = match(T('rets'), x => x.ref === ref);
+    if (r?.ol) return link('order-' + C.get('ol',r.ol).o, 'Returned order');
+  }
+  if (e.kind === 'count') {
+    const c = match(T('counts'), x => x.ref === ref);
+    if (c) return link('count-' + c.id, 'Open count');
+  }
   if (['invoice', 'cancelled'].includes(e.kind)) {
     const i = match(T('inv'), x => x.no === ref);
     if (i) return link('invoice-' + i.id, 'Open invoice');
@@ -8429,34 +8634,292 @@ function source(e) {
   }
   return '';
 }
+function actor(id) { return T('users').find(u => u.id === id)?.name || 'Not recorded'; }
+const fields = ['Entry number', 'Customer ID', 'Entry type', 'Entry date', 'Invoice numbers', 'Order numbers', 'Side', 'Amount SGD', 'Reference', 'Reason', 'Remarks', 'Due date', 'Payment status now', 'Entered by', 'Entered at', 'Running balance SGD (+ Dr, − Cr)'];
+function paymentStatus(i) {
+  if (!i) return '';
+  if (i.st === 'cancelled') return 'Cancelled';
+  if (i.bal > 0) return i.bal < i.total ? 'Partly paid' : 'Unpaid';
+  if (i.total && T('notes').some(n => n.i === i.id && n.st === 'issued' && n.returnRef) &&
+    C.invLines(i).filter(l => !l.free).every(l => l.ret >= l.q)) return 'Adjusted with return credit';
+  if (T('notes').some(n => n.i === i.id && n.st === 'issued' && n.cancelForPayment)) return 'Adjusted with cancellation credit';
+  return 'Paid';
+}
+function comments(e) { return (e.remarks || []).map(r => `${r.at} · ${actor(r.by)} · ${r.what}`).join('\n'); }
+function arValues(r) { return [...r.values, fixed(r.run, 4)]; }
 function customerRows(c, journal, end) {
-  const rows = [];
+  const rows = [], code = C.cust(c).code;
   T('ar').forEach((e, index) => {
     if (e.c !== c || e.on > end) return;
     const receipt = !e.i && match(T('rcpt'), r => r.ref === e.ref && r.c === c);
-    const ids = e.i ? [e.i] : receipt ? T('ral').filter(x => x.r === receipt.id).map(x => x.i) : [];
+    const ids = e.i ? [e.i] : receipt ? [...(receipt.invoices || []), ...T('ral').filter(x => x.r === receipt.id).map(x => x.i)] : [];
     const inv = T('inv').filter(i => i.c === c && ids.includes(i.id));
-    const orders = T('orders').filter(o => o.c === c && inv.some(i => i.id === o.inv && i.kind === 'b2b'));
     const note = match(T('notes'), n => n.c === c && n.no === e.ref);
+    const retLine = note?.returnLine && T('ol').find(l => l.id === note.returnLine);
+    const orders = T('orders').filter(o => o.c === c && (retLine ? retLine.o === o.id : inv.some(i => i.id === o.inv && i.kind === 'b2b')));
     const kind = e.kind === 'reversal' ? 'cancelled' : e.kind;
     const voucher = match(journal, x => x.date === e.on && x.ref === e.ref && x.kind === kind);
-    const meta = [note?.why, receipt?.bank, ...orders.map(o => o.po)].filter(Boolean).join(' · ');
+    const reason = e.reason || note?.why || (e.kind === 'reversal' ? 'Invoice cancelled' : '');
+    const ref = e.reference || receipt?.bank || (e.kind === 'invoice' ? orders.map(o => o.po).filter(Boolean).join(', ') : '') || '';
+    const meta = [reason, ref, e.external].filter(Boolean).join(' · ');
     const label = titles[e.kind] || e.kind;
-    const refs = [...inv.map(i => i.no), ...orders.map(o => o.ref)].filter(x => x && x !== e.ref);
-    const info = inv.map(i => i.id === e.i && e.kind === 'invoice' && i.due ? 'Due ' + i.due : '').filter(Boolean).join(' ');
-    rows.push({ id: index, on: e.on, ref: e.ref, v: e.v * 100, kind: e.kind, label, voucher, meta, info, refs: refs.join(', '),
+    const orderRefs = orders.map(o => o.ref).join('; ');
+    const invoiceRefs = [...inv.map(i => i.no), e.external].filter(Boolean).join('; ');
+    const refs = [invoiceRefs, orderRefs, comments(e)].filter(Boolean).join(' · ');
+    const invoice = e.kind === 'invoice' && inv[0];
+    const due = invoice?.due || '';
+    const status = invoice ? paymentStatus(invoice) : note?.returnRef ? 'Credited for return' :
+      e.kind === 'reversal' || note?.cancelForPayment ? 'Credited for cancellation' : '';
+    const info = [status, due && 'Due ' + due].filter(Boolean).join(' · ');
+    const values = [e.id, code, label, e.on, invoiceRefs, orderRefs, e.v < 0 ? 'Cr' : 'Dr', fixed(Math.abs(e.v), 2), ref, reason,
+      comments(e), due, status, actor(e.by), e.at || 'Not recorded'];
+    rows.push({ id: e.id || index, on: e.on, ref: e.ref, v: e.v * 100, kind: e.kind, label, voucher, meta, info, refs, values,
       links: [...inv.map(i => link('invoice-' + i.id, i.no || i.draft)), ...orders.map(o => link('order-' + o.id, o.ref))] });
   });
   return rows.sort(byTime);
 }
+function entryDetails(r) {
+  const values = arValues(r);
+  return H`<details><summary>Entry ${r.id} · Details</summary><dl class="kv">${fields.map((h,i) => H`<dt>${h}</dt><dd style="white-space:pre-line;overflow-wrap:anywhere">${values[i] || '—'}</dd>`)}</dl>
+    ${U.form('ledgerRemark', H`${field('Add a remark', 'remark', '', {req:1})}
+    ${['receipt', 'adjustment'].includes(r.kind) && field('Correct reference if needed', 'reference', '')}
+    <button class="btn sm">Save remark</button>`, {id:r.id,c:'stack'})}
+    ${r.kind === 'receipt' && can('finance.manage') && U.form('ledgerRematch', H`
+      ${select('Change matching','invoice',C.openInvoices(C.get('ar',r.id).c).map(i => [i.id,i.no]),'',{blank:'Leave on account'})}
+      ${field('Why is the link changing?', 'why', '', {req:1})}
+      <button class="btn sm">Replace invoice links</button>`,{id:r.id,c:'stack'})}</details>`;
+}
+function customerTools(key) {
+  const open = C.openInvoices(key), c = C.cust(key), S = C.state;
+  const due = sum(open, i => i.bal), net = C.statement(key, S.base, S.today).closing;
+  const date = {type:'date', min:S.base, max:S.today, req:1};
+  return H`<section class="panel"><div class="row between"><b>Open invoices · SGD ${show(due)}</b><b>Net today · SGD ${balance(net * 100)}</b>
+    ${btn('excel', 'Full internal ledger', { d: { what: 'customerLedger', key } })}</div>
+    <details><summary>Record payment</summary>
+    ${U.form('ledgerPayment', H`<p class="soft">Leave invoices clear to keep the payment on account. For a partial payment, choose one invoice. Select several to close them together.</p>
+      <div class="fields">${open.map(i => H`<label class="tick"><input type="checkbox" name="invoices[]" value="${i.id}" data-receivable="${i.bal}"> ${i.no} · SGD ${show(i.bal)}</label>`)}</div>
+      <p data-payment-summary="">Selected · SGD 0.00</p>
+      <div class="fields">${field('Money received, SGD', 'amount','',{dec:1, req:1})}${field('Payment date','on',S.today,date)}
+      ${select('Apply payment','settle',[['partial','Reduce one invoice or leave on account'],['close','Mark selected invoices paid']])}
+      ${select('Method','how',[['transfer','Bank transfer'],['paynow','PayNow'],['cash','Cash'],['cheque','Cheque']])}
+      ${field('Bank reference','bank','')}${field('External invoice, if unlinked','external','')}
+      ${field('Remark for any difference','remark','')}</div><button class="btn go">Record payment</button>`,{id:c.id,c:'stack'})}</details>
+    <details><summary>Adjustment or opening balance</summary>
+      ${U.form('ledgerAdjust', H`<p class="soft">This changes the customer balance without adding an invoice or tax. Use an invoice for a taxable credit or debit note. An opening belongs on ${day(S.base)} and is allowed once per new customer.</p>
+      <div class="fields">${select('Side','side',[['debit','Debit · customer owes more'],['credit','Credit · customer owes less']])}
+      ${field('Amount, SGD','amount','',{dec:1, req:1})}${field('Effective date','on',S.today,date)}
+      ${select('Offset in Tally','offset',['platform_fees','bad_debts','bank','bank_charges','period_cost','opening'].map(k => [k,C.ACCOUNTS[k][0]]))}
+      ${field('Unique reference','reference','')}${field('External invoice, if any','external','')}
+      ${select('Reason code','reasonCode',Object.entries(C.adjustmentCodes).map(([k,v]) => [k, k+' · '+v]),'',{ blank:'Choose a code', req:1 })}
+      ${field('Reason','why','',{req:1 })}${field('Remark','remark','')}</div><button class="btn go">Record adjustment</button>`, {id:c.id,c:'stack'})}</details></section>`;
+}
+
+// Rebuild cost balances backwards from all remaining layers. A physical lot can contain
+// several supplies. A receipt, transfer or return carries its original supply-line identity.
+function originTrace(product) {
+  const layers = T('layers').filter(l => l.p === product), map = new Map(layers.map(l => [l.id,l]));
+  const byMove = new Map(), running = new Map(), result = new Map();
+  function supply(layer) {
+    let x = layer;
+    const seen = new Set();
+    while (x.par && map.has(x.par) && !seen.has(x.par)) { seen.add(x.par); x = map.get(x.par); }
+    return layer.sl || x.sl ? `SR-${layer.sl || x.sl}` : `Layer-${x.id}`;
+  }
+  function add(m, l, q) {
+    if (!m || !l) return;
+    const changes = byMove.get(m) || new Map(), k = supply(l);
+    changes.set(k, (changes.get(k) || 0) + q);
+    byMove.set(m, changes);
+  }
+  for (const l of layers) {
+    const k = l.w + '|' + supply(l);
+    running.set(k, (running.get(k) || 0) + l.left);
+    add(l.m,l,l.in);
+  }
+  for (const c of T('cons')) add(c.m, map.get(c.l), -c.q);
+  for (const m of T('moves').filter(m => m.p === product).sort((a,b) => byTime(b,a))) {
+    const lines = [];
+    for (const [sr, q] of byMove.get(m.id) || []) {
+      const key = m.w + '|' + sr, after = running.get(key) || 0;
+      lines.push({sr, q, after});
+      running.set(key, after - q);
+    }
+    result.set(m.id, lines);
+  }
+  return result;
+}
+function holds(key, from, to, site, query) {
+  const rows = [];
+  for (const r of T('res')) {
+    const item = T('ol').find(l => l.id === r.ol && l.p === key);
+    if (!item) continue;
+    const o = C.get('orders', item.o), lot = C.get('lots', r.lot), w = C.wh(lot.w).code;
+    if ((site && w !== site) || ![o.ref, lot.b].join(' ').toLowerCase().includes(query.toLowerCase())) continue;
+    const push = (at, by, label, change) => {
+      if (at ? (at.slice(0,10) < from || at.slice(0,10) > to) : r.st !== 'active' || to !== C.state.today) return;
+      rows.push([at || 'Time not recorded', actor(by), o.ref, w, lot.b, label, change]);
+    };
+    if (r.st === 'consumed') push(r.consumedAt, r.consumedBy, 'Confirmed sale · stock already held', 0);
+    else {
+      push(r.at, r.by, 'Held', -r.q);
+      if (r.st === 'released') push(r.releasedAt, r.releasedBy, 'Hold released', r.q);
+    }
+  }
+  return rows.sort((a,b) => a[0].localeCompare(b[0]));
+}
+const holdHeads = ['Recorded', 'By', 'Order', 'Warehouse', 'Batch', 'Event', 'Available units change'];
+function stockExtras(x) {
+  const rows = holds(x.key, x.from, x.to, x.site, x.query);
+  return rows.length ? H`<details class="panel"><summary>Order holds and releases · ${rows.length}</summary>
+    <p class="soft">Compare reservations with the physical movements below. A confirmed sale consumes the hold once. Legacy active holds have no input time.</p>
+    ${table(holdHeads, rows.map(r => H`<tr>${r.map(v => H`<td>${v}</td>`)}</tr>`))}</details>` : '';
+}
+const reportDefs = [
+  ['status', 'Invoice payment status'], ['balances','Customer balances'], ['credits','Automatic credits'], ['bridge','Journal reconciliation']
+];
+const bucket = age => age <= 30 ? '0–30' : age <= 60 ? '31–60' : age <= 90 ? '61–90' : age <= 120 ? '91–120' : 'Over 120';
+function reportData(arg = '') {
+  C.need('finance.manage');
+  const [mode, which, f, t, query, status, age] = arg.split('~').map(read);
+  const kind = reportDefs.some(d => d[0] === which) ? which : 'status', S = C.state;
+  const from = f || S.base, to = t || S.today;
+  if (mode !== 'reports' || !validDay(from, '1900-01-01', S.today) || !validDay(to, from, S.today)) throw new C.Rule('ledger.date', 'Choose a valid date range through today.');
+  const company = c => C.cust(c).name;
+  let rows = [], head = [], label = reportDefs.find(d => d[0] === kind)[1], help;
+  if (kind === 'status') {
+    help = 'All invoices raised in this range, including paid ones. Status and outstanding are current. Age starts on the invoice date.';
+    head = ['Customer', 'Invoice', 'Issued', 'Due', 'Age days', 'Invoice SGD', 'Due now SGD', 'Payment status', 'Remarks'];
+    for (const i of T('inv').filter(i => i.kind !== 'opening' && i.no && i.on >= from && i.on <= to && ['issued','cancelled'].includes(i.st))) {
+      const state = paymentStatus(i), days = C.days(i.on, S.today);
+      if ((status && status !== state) || (age && (i.bal <= 0 || age !== bucket(days)))) continue;
+      const remarks = T('ar').filter(e => e.c === i.c && e.i === i.id && e.kind === 'invoice').map(comments).join('\n');
+      rows.push([company(i.c),i.no,i.on,i.due,i.bal > 0 ? days : '',fixed(i.total,2),fixed(i.bal,2),state,remarks]);
+    }
+  } else if (kind === 'balances') {
+    help = 'Current balances for all customers. A negative amount is a credit. Open invoice totals are separate from other debits and credits.';
+    head = ['Customer','Open invoices','Invoice totals SGD','Open amount SGD','Other Dr / Cr SGD','Net SGD'];
+    for (const c of T('cust')) {
+      const invoices = C.openInvoices(c.id), due = sum(invoices,i => i.bal), net = C.statement(c.id, S.base, S.today).closing;
+      rows.push([c.name, invoices.length, fixed(sum(invoices,i => i.total),2),fixed(due,2),fixed(net-due,2),fixed(net,2)]);
+    }
+  } else if (kind === 'credits') {
+    help = 'Return and cancellation credits across all customers. Reversals use their invoice as the document reference.';
+    head = ['Customer','Effective date','Credit reference','Invoice','Order','Reason','Credit SGD'];
+    for (const c of T('cust')) for (const r of customerRows(c.id, [], to)) {
+      if (r.on >= from && r.v < 0 && (r.kind === 'reversal' || r.values[12].startsWith('Credited for'))) {
+        rows.push([c.name,r.on,r.ref,r.values[4],r.values[5],r.values[9],fixed(-r.v,4)]);
+      }
+    }
+  } else {
+    help = 'Full posting months touched by the range. Manual and opening lines stay separate. Compare the live calculation with the locked snapshot. A file does not prove import into Tally.';
+    head = ['Month','Status','Account','Core net','Manual','Opening','Rounding / provision','Live export','Locked export','Difference'];
+    for (const p of S.periods.filter(p => p.m >= S.base && p.m <= to && C.monthEnd(p.m) >= from)) {
+      const journal = C.entries(p.m,C.monthEnd(p.m)), live = C.figures(p).journal || {}, locked = p.st === 'locked' ? p.snap?.journal : null;
+      for (const [k, [name]] of Object.entries(C.ACCOUNTS)) {
+        const value = by => sum(journal.filter(e => e.by === by), e => sum(e.lines.filter(l => l[0] === k), l => l[1]));
+        const core = value('core'), hand = value('tally'), before = value('before'), posting = live[k] || 0, frozen = locked?.[k] || 0;
+        if (core || posting || hand || before || frozen) rows.push([p.m.slice(0,7),p.st,name,fixed(core,4),fixed(hand,4),fixed(before,4),fixed(posting*100-core,4),fixed(posting,2),locked ? fixed(frozen,2) : '',locked ? fixed(posting-frozen,2) : '']);
+      }
+    }
+  }
+  if (query) rows = rows.filter(r => r.join(' ').toLowerCase().includes(query.toLowerCase()));
+  return {kind, head, rows, label, help, from, to, query, status, age};
+}
+function financeReport(arg) {
+  const x = reportData(arg), date = {type:'date',max:C.state.today,req:1};
+  const statuses = ['Unpaid','Partly paid','Paid','Cancelled','Adjusted with return credit','Adjusted with cancellation credit'];
+  const ageBands = [0,31,61,91,121].map(bucket);
+  const body = H`<form class="ledgerFilters" data-do="ledger"><input type="hidden" name="mode" value="reports">
+    ${select('Report','item',reportDefs,x.kind)}
+    ${x.kind !== 'balances' && [field('From','from',x.from,date),field('To','to',x.to,date)]}
+    ${field('Find','query',x.query,{ph:'Customer, document or account'})}
+    ${x.kind === 'status' && [select('Status','kind',statuses.map(k => [k,k]),x.status,{blank:'All statuses'}),select('Age','site',ageBands.map(k => [k,k]),x.age,{blank:'All ages'})]}
+    <div class="row"><button class="btn go">Apply</button>${link('ledger-reports~'+x.kind,'Reset')}</div></form>`;
+  return page(x.label, '', H`<div class="financeLedger"><details class="ledgerHelp"><summary>Guide</summary>${x.help}</details>${body}${panel(x.rows.length+' rows', table(x.head, x.rows.map(r => H`<tr>${r.map(v => H`<td>${v}</td>`)}</tr>`)))}</div>`,
+    H`${link('ledger','Ledger')}${btn('excel','Excel',{d:{what:'financeReport',key:arg}})}`);
+}
+U.FILES.financeReport = arg => {
+  const x = reportData(arg);
+  return ['Finance-' + x.kind, [{name:x.label,head:x.head,rows:x.rows}]];
+};
+
+// Posting channel, receipt provenance and entered reasons are separate facts.
+// Never infer a reason code from a free-text note or a receipt from a bank balance.
+const payments = new Set(['receipt', 'receipt_rev', 'refund']);
+const exceptional = new Set(['adjustment','cancelled','reversal','bad_debt','credit_note','debit_note','refund','receipt_rev',
+  'return','customer_return','sale_reversal','write_off','disposal','count','count_adjust','supplier_credit','late_cost',
+  'status_in','status_out','transfer_cost','cost_trueup','cogs_trueup','free_issue']);
+const seedReceipts = G.SEED.t.rcpt;
+const samplePayments = new Set(seedReceipts.r.map(r => [r[seedReceipts.c.indexOf('id')],r[seedReceipts.c.indexOf('ref')]].join('|')));
+function paymentInfo(ref) {
+  const p = match(T('rcpt'), r => r.ref === ref);
+  if (!p) return;
+  const origin = samplePayments.has(p.id + '|' + p.ref) ? 'Demo sample' : 'Entered in demo';
+  const method = ({paynow:'PayNow',transfer:'Bank transfer',cash:'Cash',cheque:'Cheque'})[p.how] || p.how;
+  const allocations = T('ral').filter(x => x.r === p.id).map(x => {
+    const i = T('inv').find(i => i.id === x.i && i.c === p.c);
+    return i && { id:i.id, no:i.no || i.draft, value:x.v };
+  }).filter(Boolean);
+  return { p, origin, method, bank:p.bank || '', allocations, name:C.cust(p.c).name };
+}
+function paymentDetails(payment) {
+  if (!payment) return '';
+  const { p, origin, method, bank, allocations, name } = payment;
+  return H`<details class="paymentSource"><summary>${origin} · ${method} ${bank}</summary>
+    <div><b>${p.ref}</b> · ${name} · ${day(p.on)} · SGD ${show(p.v)}</div>
+    <div>${origin === 'Demo sample' ? 'Sample receipt supplied with this demo.' : 'Receipt recorded in this browser.'} No bank feed or Tally import.</div>
+    ${allocations.map(a => H`<div>${link('invoice-' + a.id, a.no)} · SGD ${show(a.value)}</div>`)}
+    ${p.left > 0 && H`<div>Unallocated · SGD ${show(p.left)}</div>`}
+    ${p.rev && H`<div>Reversed ${day(p.rev)}</div>`}
+    ${link(route('customer',p.c,'','',p.ref),'Customer ledger')}</details>`;
+}
+function evidence(row, stock = false) {
+  const { kind, ref } = row, on = row.on || row.date;
+  const payment = !stock && payments.has(kind) ? paymentInfo(ref) : null;
+  const ordinary = !stock && ['invoice','receipt'].includes(kind);
+  const items = [];
+  if (!ordinary) {
+    if (stock) items.push(T('moves').find(m => m.id === row.id));
+    else if (['credit_note','debit_note','bad_debt'].includes(kind)) items.push(match(T('notes'), n => n.no === ref));
+    else if (kind === 'adjustment') items.push(match(T('ar'), a => a.ref === ref && a.kind === kind && a.on === on));
+    else if (['receipt_rev','refund'].includes(kind) && payment) {
+      const action = kind === 'refund' ? 'receipt.refund' : 'receipt.reverse';
+      items.push(match(T('appr'), a => a.a === action && a.d === payment.p.id && a.st === 'approved' &&
+        (a.on || a.at?.slice(0,10)) === on));
+    } else if (['cancelled','reversal'].includes(kind)) {
+      const i = match(T('inv'), i => i.no === ref);
+      if (i) items.push(match(T('appr'), a => a.a === 'invoice.cancel' && a.d === i.id && a.st === 'approved'));
+    } else items.push(...T('moves').filter(m => m.ref === ref && m.on === on));
+    if (['transfer','transfer_in','transfer_out'].includes(kind)) items.push(match(T('trf'), t => t.ref === ref));
+  }
+  const join = fn => [...new Set(items.filter(Boolean).map(fn).filter(Boolean))].join(' · ');
+  const reasonCode = join(x => x.reasonCode || x.reason_code);
+  const reasonText = join(x => x.why || x.reason || (x.a && x.b && x.note));
+  const special = !ordinary && (exceptional.has(kind) || !!reasonCode || !!reasonText);
+  return { payment, reasonCode, reasonText, special };
+}
+const traceHead = ['Reason code', 'Recorded reason', 'Special', 'Receipt source', 'Method', 'Bank reference', 'Current allocations SGD'];
+function traceCells({reasonCode, reasonText, special, payment:p}) {
+  return [reasonCode, reasonText, special ? 'Yes' : 'No', p?.origin || '', p?.method || '', p?.bank || '',
+    p ? p.allocations.map(x => x.no + ' · ' + fixed(x.value,2)).join('; ') : ''];
+}
+U.journalTrace = e => {
+  const t = evidence(e);
+  return H`${paymentDetails(t.payment)}${t.special && H`<small>Reason code · ${t.reasonCode || 'Not recorded'} ${t.reasonText}</small>`}`;
+};
+U.journalTraceHead = traceHead;
+U.journalTraceValues = e => traceCells(evidence(e));
+
 function accountRows(key, journal) {
-  return journal.flatMap(e => e.lines.filter(l => l[0] === key).map(([, v, w]) => ({
+  return journal.flatMap(e => e.lines.filter(l => key === '*' || l[0] === key).map(([account, v, w]) => ({
+    account: C.ACCOUNTS[account][0],
     on: e.date, ref: e.ref, v, kind: e.kind, label: C.ENTRY_KINDS[e.kind] || e.kind, voucher: e,
     meta: e.text, info: [w, origin(e)].filter(Boolean).join(' · '), refs: '', links: [source(e)].filter(Boolean)
   })));
 }
 function physicalRows(key, journal, end) {
-  const after = U.balancesByLot(key);
+  if (C.counting().length) throw new C.Rule('count.blind', 'Count first. Stock history is hidden until the count has been handed in.');
+  const after = U.balancesByLot(key), traces = originTrace(key);
   return T('moves').filter(m => m.p === key && m.on >= C.state.base && m.on <= end).sort(byTime).map(m => {
     const lot = m.lot && T('lots').find(x => x.id === m.lot);
     const site = C.wh(m.w).code;
@@ -8465,18 +8928,23 @@ function physicalRows(key, journal, end) {
       (!m.q && ['transfer_out', 'transfer_in', 'free_issue', 'disposal', 'count_adjust'].includes(m.t));
     const expected = late ? 'late_cost' : ['transfer_in', 'transfer_out'].includes(m.t) ? 'transfer' : '';
     const voucher = m.v ? match(journal, e => (!expected || e.kind === expected) && e.ref === m.ref && e.date === m.on && e.lines.some(([a,,w]) => a === 'stock' && w === site)) : null;
-    return { id: m.id, on: m.on, ref: m.ref, kind: m.t, label: U.MOVES[m.t] || m.t, voucher, meta: m.why || '',
-      info: lot ? lot.b : '', site, q: m.q, after: after.get(m.id), value: m.v, refs: '', links: voucher ? [source(voucher)].filter(Boolean) : [] };
+    const layers = traces.get(m.id) || [];
+    const order = m.ol && ['sale','sale_reversal','free_issue','customer_return'].includes(m.t) && T('ol').find(l => l.id === m.ol);
+    const customerOrder = order && T('orders').find(o => o.id === order.o);
+    const siteRef = layers.map(l => l.sr + ' · ' + l.q + ' → ' + l.after).join(', ');
+    const joined = [voucher && source(voucher), customerOrder && link('order-' + customerOrder.id, customerOrder.ref)].filter(Boolean);
+    return { id: m.id, on: m.on, ref: m.ref, layers, siteRef, by: actor(m.by), at: m.at || 'Not recorded', order: customerOrder?.ref || '', kind: m.t, label: U.MOVES[m.t] || m.t, voucher, meta: m.why || '',
+      info: lot ? lot.b : '', site, q: m.q, after: after.get(m.id), value: m.v, refs: [siteRef,customerOrder?.ref].join(' '), links: joined };
   });
 }
 function data(arg = '') {
   C.need('finance.manage');
   const S = C.state;
-  const [tab, selected, a, z, q, type, wh] = arg.split('~').map(read);
-  const mode = modes.some(([m]) => m === tab) ? tab : 'account';
+  const [tab, selected, a, z, q, type, wh, reasonFilter] = arg.split('~').map(read);
+  const mode = tab === 'account' && selected === '*' ? 'all' : tab === 'all' && selected && selected !== '*' ? 'account' : modes.some(([m]) => m === tab) ? tab : 'account';
   const customer = mode === 'customer', stock = mode === 'stock';
   const list = customer ? T('cust').map(c => [c.id, c.code + ' · ' + c.name]) :
-    stock ? T('prod').map(p => [p.id, p.sku + ' · ' + p.name]) : Object.entries(C.ACCOUNTS).map(([k, v]) => [k, v[0]]);
+    stock ? T('prod').map(p => [p.id, p.sku + ' · ' + p.name]) : [['*', 'All accounts'], ...Object.entries(C.ACCOUNTS).map(([k, v]) => [k, v[0]])];
   if (!list.length) return null;
   const [key, title] = list.find(([k]) => String(k) === selected) || (mode === 'account' && list.find(([k]) => k === 'debtors')) || list[0];
   const start = customer ? T('ar').reduce((d, e) => e.on < d ? e.on : d, S.base) : S.base;
@@ -8484,7 +8952,17 @@ function data(arg = '') {
   if (from > to) return { invalid: true };
   const journal = C.entries(S.base, to);
   const all = stock ? physicalRows(key, journal, to) : customer ? customerRows(key, journal, to) : accountRows(key, journal);
+  const mixed = key === '*';
   const known = customer || key === 'debtors' || key === 'stock';
+  const cache = new Map();
+  for (const r of all) {
+    const id = !stock && r.voucher || r;
+    if (!cache.has(id)) cache.set(id, evidence(r, stock));
+    Object.assign(r, cache.get(id));
+  }
+  const codes = [...new Set(all.map(r => r.reasonCode).filter(Boolean))].sort();
+  const reasons = [['special','Special only'],['missing','Missing code'],...codes.map(s => [s,s])];
+  const reason = reasons.some(([code]) => code === reasonFilter) ? reasonFilter : '';
   // No invented opening for bank, creditors or the other accounts maintained externally.
   let opening = 0;
   if (!stock && known) {
@@ -8499,9 +8977,11 @@ function data(arg = '') {
   const kind = kinds.some(([k]) => k === type) ? type : '';
   const sites = stock ? T('wh').map(w => [w.code, w.name]) : [], site = sites.some(([s]) => s === wh) ? wh : '';
   // Apply filters AFTER computing the balances. They must not change the books.
-  const found = rows.filter(r => (!site || r.site === site) && (!kind || r.kind === kind) &&
-    [r.ref, r.meta, r.info, r.refs, r.label, r.site].join(' ').toLowerCase().includes(query.toLowerCase()));
-  return { mode, key, title, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds,
+  const include = r => !reason || (reason === 'special' ? r.special : reason === 'missing' ? r.special && !r.reasonCode : reason === r.reasonCode);
+  const found = rows.filter(r => include(r) && (!site || r.site === site) && (!kind || r.kind === kind) &&
+    [r.ref, r.meta, r.info, r.refs, r.label, r.site, r.account, r.reasonCode, r.reasonText, r.payment?.method, r.payment?.bank, r.payment?.origin,
+      r.payment?.allocations.map(a => a.no).join(' ')].join(' ').toLowerCase().includes(query.toLowerCase()));
+  return { mode, key, title, mixed, reason, reasons, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds,
     rows, found, dr, cr, known, opening, closing };
 }
 U.ledgerData = data;
@@ -8511,59 +8991,76 @@ U.journalSource = source;
 function workbook(arg) {
   const x = data(arg);
   if (!x || x.invalid) throw new C.Rule('ledger.range', 'Select a valid range of dates.');
-  const heads = x.stock ? ['Date', 'Document', 'Change', 'Warehouse', 'Batch', 'Units in', 'Units out', 'Lot balance', 'Value SGD', 'Reason'] :
-    ['Date', 'Reference', 'Type', 'Invoice and order', 'Details', 'Information', 'Debit SGD', 'Credit SGD', x.known ? 'Balance SGD (+ Dr, - Cr)' : 'Cumulative movement SGD (+ Dr, - Cr)'];
-  const rows = x.found.map(r => x.stock ?
-    [r.on, r.ref, r.label, r.site, r.info, Math.max(r.q, 0), Math.max(-r.q, 0), r.after ?? '', fixed(r.value, 4), r.meta] :
-    [r.on, r.ref, r.label, r.refs, r.meta, r.info, r.v > 0 ? fixed(r.v, 4) : '', r.v < 0 ? fixed(-r.v, 4) : '', fixed(r.run, 4)]);
+  const coreHeads = x.customer ? fields : x.stock ? ['Date', 'Document', 'Change', 'Warehouse', 'Batch', 'Units in', 'Units out', 'Lot balance', 'Value SGD', 'Reason', 'Actor', 'Recorded', 'Order', 'Cost source · units → balance'] :
+    ['Date', 'Reference', 'Type', 'Invoice and order', 'Details', 'Information', 'Debit SGD', 'Credit SGD', x.mixed ? 'Account' : x.known ? 'Balance SGD (+ Dr, - Cr)' : 'Cumulative movement SGD (+ Dr, - Cr)'];
+  const heads = [...coreHeads, ...traceHead];
+  const values = r => x.customer ? arValues(r) : x.stock ?
+    [r.on, r.ref, r.label, r.site, r.info, Math.max(r.q, 0), Math.max(-r.q, 0), r.after ?? '', fixed(r.value, 4), r.meta, r.by, r.at, r.order, r.siteRef] :
+    [r.on, r.ref, r.label, r.refs, r.meta, r.info, r.v > 0 ? fixed(r.v, 4) : '', r.v < 0 ? fixed(-r.v, 4) : '', x.mixed ? r.account : fixed(r.run, 4)];
+  const rows = x.found.map(r => [...values(r), ...traceCells(r)]);
   const sheets = [{ name: 'Ledger', title: `${x.title} · ${x.from} to ${x.to} · ${rows.length} of ${x.rows.length} rows · Demo`, head: heads, rows }];
   if (!x.stock) sheets.push({ name: 'Period', head: ['Full period', 'SGD (+ Dr, - Cr)'], rows: [
     ['Opening', x.known ? fixed(x.opening, 4) : 'Not supplied'], ['Debit', fixed(x.dr, 4)], ['Credit', fixed(x.cr, 4)],
     [x.known ? 'Closing' : 'Net movement', fixed(x.closing, 4)]] });
+  if (x.stock) sheets.push({name:'Order holds',head:holdHeads,rows:holds(x.key,x.from,x.to,x.site,x.query)});
   const events = [...new Set(x.found.map(r => r.voucher).filter(Boolean))];
-  if (events.length) sheets.push({ name: 'Journal', head: ['Date', 'Reference', 'Transaction', 'Account', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Source'],
-    rows: events.flatMap(e => e.lines.map(([a,v,w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? fixed(v, 4) : '', v < 0 ? fixed(-v, 4) : '', origin(e)])) });
+  if (events.length) sheets.push({ name: 'Journal', head: ['Date', 'Reference', 'Transaction', 'Account', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...traceHead],
+    rows: events.flatMap(e => e.lines.map(([a,v,w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? fixed(v, 4) : '', v < 0 ? fixed(-v, 4) : '', origin(e), ...U.journalTraceValues(e)])) });
   return [`Ledger-${x.mode}-${x.key}-${x.to}`, sheets];
 }
 function ledger(arg = '') {
   if (!can('finance.manage')) return page('Ledger', 'Finance workspace', panel('Open the Finance view', H`<p>Choose Finance in the role menu to review account movements, customers and stock with their journals.</p><div class="row">${btn('ledgerFinance', 'Switch to Finance', { c: 'go' })}</div>`));
+  if (arg.split('~')[0] === 'reports') return financeReport(arg);
   const x = data(arg);
   if (!x || x.invalid) return page('Ledger', 'Check the period', panel('', H`<p>${x ? 'The start date must be on or before the end date.' : 'There are no records to show.'}</p>${link('ledger', 'Reset filters')}`));
-  const { mode, key, title, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds, rows, found, dr, cr, known, opening, closing } = x;
+  const { mode, key, title, mixed, reason, reasons, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds, rows, found, dr, cr, known, opening, closing } = x;
   const range = { type: 'date', min: start, max: end, req: 1 };
-  const head = H`<nav class="tabs wrap" aria-label="Ledger view">${modes.map(([m, t]) => H`<a href="#ledger-${m}" ${m === mode && H`aria-current="page"`}>${t}</a>`)}</nav>
+  const head = H`<nav class="tabs wrap" aria-label="Ledger view">${modes.map(([m, t]) => H`<a href="#ledger-${m}" ${m === mode && H`aria-current="page"`}>${t}</a> `)}<a href="#ledger-reports">Finance reports</a></nav>
     <form data-do="ledger" class="ledgerFilters"><input type="hidden" name="mode" value="${mode}">
       ${select(customer ? 'Customer' : stock ? 'Product' : 'Account', 'item', list, key)}
       ${field('From', 'from', from, range)}${field('To', 'to', to, range)}
       ${select('Transaction', 'kind', kinds, kind, { blank: 'All types' })}
+      ${select('Reason code', 'reason', reasons, reason, { blank: 'All lines' })}
       ${stock && select('Warehouse', 'site', sites, site, { blank: 'All warehouses' })}
-      ${field('Find', 'query', query, { ph: stock ? 'Batch or document' : 'Invoice, order or reference' })}
+      ${field('Find', 'query', query, { ph: stock ? 'Batch, SR, order or document' : 'Invoice, order or reference' })}
       <div class="row"><button class="btn go">Apply</button>${link(route(mode, key), 'Reset')}</div>
     </form>`;
-  const figures = stock ? H`<div class="figs">${fig(U.num(sum(rows, r => Math.max(r.q, 0))), 'Units in')}${fig(U.num(sum(rows, r => Math.max(-r.q, 0))), 'Units out')}${fig(U.num(sum(rows, r => r.q)), 'Net change')}</div>` :
+  const figures = mixed ? H`<div class="figs">${fig(new Set(rows.map(r => r.voucher)).size, 'Transactions')}${fig(exact(dr),'Debit · SGD')}${fig(exact(cr),'Credit · SGD')}${fig(exact(dr-cr),'Difference · SGD')}</div>` : stock ? H`<div class="figs">${fig(U.num(sum(rows, r => Math.max(r.q, 0))), 'Units in')}${fig(U.num(sum(rows, r => Math.max(-r.q, 0))), 'Units out')}${fig(U.num(sum(rows, r => r.q)), 'Net change')}</div>` :
     H`<div class="figs">${fig(known ? balance(opening) : 'Unavailable', 'Opening balance')}${fig(exact(dr), 'Debit · SGD')}${fig(exact(cr), 'Credit · SGD')}${fig(balance(closing), known ? 'Closing balance' : 'Net movement')}</div>`;
-  const help = stock ? 'Physical lot balances follow every movement in posting order. A lot is not a unique supply reference.' :
+  const help = mixed ? 'All debit and credit postings generated by this demo, including lines for manual recording in Tally.' : stock ? 'Lot balance is physical. Cost source shows units and balance per receipt line and warehouse. Layer numbers identify older cost origins with no supply document.' :
     customer ? 'The balance includes older entries. Invoice and order links show recorded matches. Historic entries may predate the journal.' :
     known ? 'Dr increases this asset. Cr reduces it. The balance includes amounts brought forward and entries handled separately in Tally.' :
     'Only transactions from this app are included. The opening from Tally is unknown, so this view shows cumulative movement for this period.';
-  const header = ['Date', 'Reference and journal', 'Transaction', ...(stock ? ['Warehouse', 'Batch', ['In', 1], ['Out', 1], ['Lot balance', 1], ['Value SGD', 1]] :
-    [['Debit SGD', 1], ['Credit SGD', 1], [known ? 'Balance SGD' : 'Movement to date', 1]])];
+  const header = ['Date', 'Reference', ...(mixed ? ['Account'] : []), 'Transaction', 'Reason code', ...(stock ? ['Warehouse', 'Batch', ['In', 1], ['Out', 1], ['Lot balance', 1], ['Value SGD', 1]] :
+    [['Debit SGD', 1], ['Credit SGD', 1], ...(mixed ? [] : [[known ? 'Balance SGD' : 'Movement to date', 1]])])];
   const detail = (r, i) => H`<tr><td>${day(r.on)}</td>
-    <td><b class="mono">${r.ref}</b>${r.info && !stock && H`<br><small>${r.info}</small>`}
-      ${r.voucher && H`<br><button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
-    <td>${r.label}${r.meta && H`<br><small>${r.meta}</small>`}${r.links.map(a => H`<br>${a}`)}</td>
+    <td><b class="mono">${r.ref}</b>
+      ${r.voucher && H`<button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
+    ${mixed && H`<td>${r.account}</td>`}
+    <td class="ledgerDescription"><b>${r.label}</b> ${r.meta && r.meta !== r.reasonText && H`<small>${r.meta}</small>`}
+      ${r.info && !stock && !r.payment && H`<small>${r.info}</small>`}
+      ${r.payment ? paymentDetails(r.payment) : r.links.map(a => H` ${a}`)}
+      ${customer && entryDetails(r)}
+      ${stock && H`<details><summary>Cost source</summary><small>${r.by} · ${r.at}</small>${r.siteRef && H`<br><small>Units → balance · ${r.siteRef}</small>`}</details>`}</td>
+    <td class="ledgerReason">${r.reasonCode || (r.special ? 'Not recorded' : '—')}${r.reasonText && H`<br><small>${r.reasonText}</small>`}</td>
     ${stock ? H`<td>${r.site}</td><td>${r.info}</td><td class="num">${r.q > 0 && r.q}</td><td class="num">${r.q < 0 && -r.q}</td><td class="num">${r.after ?? '—'}</td><td class="num">${exact(r.value)}</td>` :
-      H`<td class="num">${r.v > 0 && exact(r.v)}</td><td class="num">${r.v < 0 && exact(-r.v)}</td><td class="num"><b>${balance(r.run)}</b></td>`}
+      H`<td class="num">${r.v > 0 && exact(r.v)}</td><td class="num">${r.v < 0 && exact(-r.v)}</td>${!mixed && H`<td class="num"><b>${balance(r.run)}</b></td>`}`}
     </tr>${r.voucher && H`<tr hidden id="voucher-${i}"><td colspan="${header.length}">${U.journalEntry(r.voucher)}</td></tr>`}`;
-  const summary = H`<div class="row between"><h2>${title}</h2><span class="soft">${found.length} of ${rows.length} lines · ${day(from)} – ${day(to)}</span></div>`;
-  const body = H`<div class="financeLedger">${head}${summary}${figures}<p class="soft">${help} ${found.length !== rows.length && 'Totals and balances include the full period, even when rows are filtered.'}</p>
-    ${panel('', table(header, found.map(detail), { empty: 'No matching entries. Try a wider period or reset the filters.' }))}
-    <p class="soft">Amounts are in SGD. Core export and manual entries describe how Finance records a transaction. Import into Tally is not confirmed.</p></div>`;
-  return page('Ledger', 'Follow a transaction from its running balance to both sides of the journal.', body,
+  const summary = H`<div class="row between ledgerSummary"><b>${title}</b><span class="soft">${found.length} of ${rows.length} lines${found.length !== rows.length && ' · Totals cover the full period'}</span>
+    <details class="ledgerHelp"><summary>Guide</summary>${help} Reason codes come from source documents. A dash means no reason is expected, including ordinary invoices and payments. Special only shows exceptions or recorded reasons. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
+  const body = H`<div class="financeLedger">${head}${summary}${figures}
+    ${customer && customerTools(key)}${stock && stockExtras(x)}
+    ${panel('', table(header, found.map(detail), { empty: 'No matching entries. Try a wider period or reset the filters.' }))}</div>`;
+  return page('Ledger', '', body,
     H`${customer && link('debtor-' + key, 'Payments and invoices')}${stock && link('product-' + key, 'Product details')}
     ${to >= C.state.base && link('journal-' + to.slice(0, 7), 'Journal')}${btn('excel', H`${U.icon('download')}Excel`, { d: { what: 'ledger', key: arg } })}`);
 }
 U.FILES.ledger = workbook;
+U.FILES.customerLedger = id => {
+  C.need('finance.manage');
+  const c = C.cust(id);
+  return workbook('customer~' + c.id);
+};
 U.screens.ledger = ledger;
 })(globalThis);
 </script>
@@ -8926,6 +9423,7 @@ G.Own = { TABLES: S, READY, START, DO, run, chart, choose, headline, tables };
 })(globalThis);
 </script>
 <script>
+
 /* The words of the program, one sentence each, and the first day of everybody, in the order of a real morning. The same sentences as in
    backend/app/domain/platform/glossary.py. A step without a page here is left out and named under the list. */
 (function (G) {
@@ -8978,6 +9476,13 @@ const WORDS = {
 };
 const TODAY = 'Read this page first every morning. Red lines come before all others, and each line leads to the work.';
 const FIRST_DAY = {
+  UAT: [
+    ['Use this demo role to visit all desks. Changes stay in this browser.', 'Today', 'today'],
+    ['Follow a debit or credit to its journal. Open a receipt to check its source and matches.', 'All ledger lines', 'ledger-all'],
+    ['Compare customer balances and record a sample receipt.', 'Customer ledger', 'ledger-customer'],
+    ['Check each batch and its receipt lines.', 'Stock ledger', 'ledger-stock'],
+    ['Switch to another approver to decide a request you prepared.', 'Approvals', 'approvals'],
+  ],
   R1: [
     [TODAY, 'Today', 'today'],
     ['Read the warnings of each paper before you agree. When you refuse, say why: the reason goes back to whoever asked.', 'Approvals', 'approvals'],
@@ -9125,6 +9630,25 @@ const alsoText = r => `${r.learned ? ' This is remembered.' : ''}${r.also ? ` ${
 const because = v => { if (!C.filled(v)) throw new C.Rule('reason', 'Give a reason in a few words.'); };
 const finalText = s => `${s.ref} now has its final invoice. ${s.off || s.fon ? 'What the prices changed goes to the stock that is left and to cost of sales, each its share.' : 'Nothing changed in the prices.'}`;
 const A = {
+  ledgerRematch(i) {
+    C.rematchPayment(i.id, i.invoice, i.why);
+    return {ok:'Invoice link updated. Customer balance unchanged.'};
+  },
+  ledgerCancel(i) { C.requestPaidCancellation(get('inv', i.id), i.why); return {ok:'Full cancellation credit sent for approval.'}; },
+  ledgerRemark(i) {
+    C.annotate(i.id, i.remark, i.reference);
+    return {ok:'Remark added. Earlier entries are unchanged.'};
+  },
+  ledgerAdjust(i) {
+    const amount = n(i.amount);
+    if (amount <= 0 || !['debit', 'credit'].includes(i.side)) throw new C.Rule('ledger.amount', 'Enter a positive amount and select the side.');
+    const e = C.adjustment(i.id,i.on,i.side === 'credit' ? -amount : amount,i.offset,i.why,i.reference,i.remark,i.external,i.reasonCode);
+    return {ok:e.ref + ' added. Check the offset in Tally.', go:'ledger-customer~'+e.c};
+  },
+  ledgerPayment(i) {
+    const r = C.receiveSelected(cust(i.id),n(i.amount),i.on,i.how,i.bank,i.invoices || [],i.settle === 'close',i.remark,i.external);
+    return {ok:r.ref + ' recorded. The customer ledger includes one payment.', go:'ledger-customer~'+r.c};
+  },
   /** An order file of the visitor, read by fixed rules in this browser. */
   dropFile({ name, kind, x, sha }) {
     need('orders.manage');
@@ -9403,7 +9927,7 @@ const A = {
   note(i) { need('finance.manage'); C.requestNote(get('inv', i.id), i.kind, n(i.sub), i.why, i.about === 'delivery'); if (G.ui) G.ui.credit = null; return { ok: i.kind === 'bad_debt' ? 'The write-off waits for an approver.' : 'The note waits for an approver.' }; },
   dispute({ id }) { need('finance.manage'); const i = get('inv', id); C.dispute(i); return { ok: i.disp ? 'Marked as disputed. No reminders for this one.' : 'Settled.' }; },
   askCancel(i) { const x = get('inv', i.id); if (!can('orders.manage')) need('finance.manage'); because(i.why); C.assertCancellable(x); C.ask('invoice.cancel', 'invoice', x.id, [], i.why); C.audit(`Asked to cancel ${x.no}: ${i.why}`, `invoice-${x.id}`); return { ok: 'The cancellation waits for an approver.' }; },
-  receipt(i) { need('finance.manage'); const by = Object.fromEntries(Object.entries(i.a || {}).filter(x => C.filled(x[1])).map(([k, v]) => [k, n(v)])), r = C.receipt(cust(i.id), n(i.amount), i.on, i.how, i.bank, Object.keys(by).length ? by : null, n(i.fee), n(i.fgst), n(i.chg)), w = C.pending('receipt.fee', r.id); return { ok: `${r.ref} recorded.${w ? ` The fee of SGD ${show(w.p.fee + w.p.fgst)} is unusually high, so it waits for an approver.` : ''}${r.left ? ` SGD ${show(r.left)} is not matched to an invoice yet.` : ''}` }; },
+  receipt(i) { need('finance.manage'); const by = Object.fromEntries(Object.entries(i.a || {}).filter(x => C.filled(x[1])).map(([k, v]) => [k, n(v)])), r = C.receipt(cust(i.id), n(i.amount), i.on, i.how, i.bank, Object.keys(by).length ? by : i.matching === 'account' ? {} : null, n(i.fee), n(i.fgst), n(i.chg)), w = C.pending('receipt.fee', r.id); return { ok: `${r.ref} recorded.${w ? ` The fee of SGD ${show(w.p.fee + w.p.fgst)} is unusually high, so it waits for an approver.` : ''}${r.left ? ` SGD ${show(r.left)} is not matched to an invoice yet.` : ''}` }; },
   allocate({ id }) { need('finance.manage'); const r = get('rcpt', id); C.allocate(r, C.oldestFirst(r.c, r.left)); return { ok: 'Matched to the oldest invoices.' }; },
   refund(i) { need('finance.manage'); const r = get('rcpt', i.id); C.requestRefund(r, n(i.v), i.on, i.why); return { ok: `Refund from ${r.ref} sent for approval.` }; },
   promise(i) { need('finance.manage'); if (n(i.v) <= 0) throw new C.Rule('promise', 'Enter the amount they promised.'); if (!C.isDay(i.on) || i.on < S().today || i.on > addDays(S().today, 183)) throw new C.Rule('promise', 'A promise is for a day within the next 6 months. Check the year.');
@@ -9734,7 +10258,7 @@ function strip() {
     return H`<section class="tour"><div class="say2"><b>${all ? 'That was the whole chain.' : 'The tour ends here.'}</b><span>${all ? 'From one scan to a closed month, and every number can be traced back.' : `${did} of ${TOUR.length} steps are done, the others were skipped.`} Look around on your own, or go back to step 1. “Clock and reset” puts everything back to the first morning.</span></div><div class="row">${btn('tourAt', 'Start again', { c: 'sm go', d: { k: 0 } })}${btn('tourEnd', 'Close the tour', { c: 'sm' })}</div></section>`;
   }
   const done = !!x[4]();
-  if (k === 0 && !done && route()[0] === 'today') return '';   // the welcome on the first screen says the same, larger
+  if (k === 0 && !done && route()[0] === 'today') return '';
   return H`<section class="tour" aria-label="Guided tour"><div class="prog" aria-hidden="true">${TOUR.map((_, n) => H`<i class="${n < k || (n === k && done) ? 'done' : n === k ? 'on' : ''}"></i>`)}</div><div class="say2"><small>Step ${k + 1} of ${TOUR.length}, as ${NAMES[x[2]]}</small><b>${x[0]}</b><span>${done ? 'Done.' : x[1]}</span></div><div class="row">${done ? btn('tourNext', 'Next step', { c: 'sm go' }) : btn('tourGo', 'Take me there', { c: 'sm go' })}${k ? btn('tourBack', 'Back', { c: 'sm' }) : ''}${!done ? btn('tourNext', 'Skip', { c: 'sm' }) : ''}${btn('tourEnd', 'End tour', { c: 'sm' })}</div></section>`;
 }
 U.screens.tour = () => page('Guided tour', 'One box of goods, from the papers to the closed month. Every step is really carried out, nothing is a picture.', panel('', H`<ol class="steps">${TOUR.map((x, k) => H`<li><button type="button" data-act="tourAt" data-k="${k}"><b>${x[0]}</b><small>${NAMES[x[2]]}. ${x[1]}</small></button></li>`)}</ol>`), btn('tourAt', 'Start at step 1', { c: 'go', d: { k: 0 } }));
@@ -9749,7 +10273,7 @@ const ICON = { ledger: 'list', inventory: 'reports', answers: 'returns', warning
 const PARENT = { document: 'documents', shipment: 'shipments', product: 'stock', batch: 'stock', transfer: 'transfers', count: 'counts', order: 'orders', 'new-order': 'orders', 'new-shipment': 'shipments', invoice: 'invoices', delivery: 'deliveries', debtor: 'debtors', reminder: 'debtors' };
 const badges = () => ({ docs: T('docs').filter(d => U.INBOUND.includes(d.kind) && U.waits(d)).length, ships: T('ships').filter(s => s.st === 'draft').length, orders: T('orders').filter(o => o.st === 'review').length + T('docs').filter(d => !U.INBOUND.includes(d.kind) && U.waits(d)).length, appr: T('appr').filter(x => x.st === 'pending').length, odd: C.unseen().filter(o => o.by !== S().user).length, sig: C.sum(G.Watch.warnings().filter(w => w.told.includes(C.me().role)), w => w.loud.length) });
 
-const fresh = () => ({ all: {}, chat: [], busy: null, sure: false, q: '', view: 'tiles', tour: { on: true, step: 0 } });
+const fresh = () => ({ all: {}, chat: [], busy: null, sure: false, q: '', view: 'tiles', tour: { on: false, step: 0 } });
 G.ui = fresh();
 const SHAPE = 8, KEY = `alkemal-playground-${SHAPE}`;   // a new number whenever the shape of the data changes
 const snapshot = () => ({ v: SHAPE, state: C.pack(C.state), ui: { ...G.ui, busy: null, chat: G.ui.chat.map(m => m.st === 'run' ? { ...m, st: 'stopped', note: 'Stopped before the answer was complete.' } : m) } });
@@ -9759,7 +10283,7 @@ const follow = () => {
   if (seen === false) return false;
   let raw, x; try { raw = localStorage.getItem(KEY); if (!raw || raw === seen) return false; x = JSON.parse(raw); } catch { return false; }
   if (x.v !== SHAPE) return false;
-  const me = S().user; C.boot(x.state); S().user = me; seen = raw;
+  const me = S().user; C.boot(x.state); C.useUser(me); seen = raw;
   return true;
 };
 /** Private window or full storage: the page works without it, but the visitor should know before the first reload. */
@@ -9780,8 +10304,8 @@ function render(msg) {
   $('#tabs').innerHTML = H`${[['today', 'Today'], ['stock', 'Stock'], ['orders', 'Orders', null, 'orders'], ['approvals', 'Approvals', null, 'appr']].map(item)}<button type="button" class="nav menu" aria-expanded="${String(document.body.classList.contains('nav-open'))}" aria-controls="nav">${icon('menu')}<span>More</span></button>`.raw;
   if (!$('#tabs [aria-current]')) $('#tabs .menu').classList.add('activeDesk');
   $('#app').dataset.g = desk(here);
-  $('#date').textContent = new Date(S().today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
-  $('#role').innerHTML = T('users').filter(u => C.ROLES[u.role]).map(u => H`<option value="${u.id}" ${u.id === me.id ? 'selected' : ''}>${u.name}</option>`.raw).join('');
+  $('#date').textContent = 'Demo · ' + new Date(S().today + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  $('#role').innerHTML = [...T('users').filter(u => C.ROLES[u.role] && u.id !== C.uatUser.id), C.uatUser].map(u => H`<option value="${u.id}" ${u.id === me.id ? 'selected' : ''}>${u.name}</option>`.raw).join('');
   $('#tour').innerHTML = H`${strip()}`.raw;
   $('#main').innerHTML = v.body.raw;
   $('#main').dataset.at = k; retype();
@@ -9906,7 +10430,7 @@ const desk = typeof matchMedia === 'function' ? matchMedia('screen and (min-widt
 const least = () => (innerHeight < 760 ? 150 : 190);
 /** One transaction, one screen: when a page is higher than the window, its longest tables give way and roll inside their panels, so the title, the sums and the buttons stay in sight. The same as fit() in frontend/src/helpers.ts. */
 function fit() {
-  const all = [...document.querySelectorAll('.main :is(.scroll,.roll)')].filter(x => x.checkVisibility() && !x.parentElement.closest('.roll, .ledgerMain, .followUp')), was = all.map(x => x.scrollTop);
+  const all = [...document.querySelectorAll('.main :is(.scroll,.roll)')].filter(x => x.checkVisibility() && !x.parentElement.closest('.roll, .ledgerMain, .financeLedger, .followUp')), was = all.map(x => x.scrollTop);
   for (const x of all) x.style.maxHeight = '';
   if (desk.matches) {
     const low = least(), over = () => document.documentElement.scrollHeight - innerHeight, shut = new Set();
@@ -10018,6 +10542,28 @@ function start(kept) {
     if (e.target.dataset.do === 'answer') { if (asking) run(asking.name, { ...asking.data, ...read(e.target) }); return; }
     if (e.target.dataset.do) act(e.target.dataset.do, read(e.target, e.submitter), e.target);
   });
+  function updatePayment(e) {
+    const f = e.target.closest?.('form[data-do="ledgerPayment"]');
+    if (!f) return;
+    const chosen = [...f.querySelectorAll('[data-receivable]:checked')];
+    const due = chosen.reduce((a,i) => a + Number(i.dataset.receivable), 0);
+    const field = f.elements.amount;
+    if (e.target.matches('[data-receivable]') && (!field.value || field.value === field.dataset.auto)) {
+      field.value = chosen.length ? C.fixed(due, 2) : '';
+      field.dataset.auto = field.value;
+    }
+    if (chosen.length > 1) f.elements.settle.value = 'close';
+    if (chosen.length === 0) f.elements.settle.value = 'partial';
+    const out = f.querySelector('[data-payment-summary]');
+    out.textContent = 'Selected · SGD ' + show(due);
+    try {
+      const difference = n(field.value) - due;
+      if (difference) out.textContent += ' · Difference SGD ' + show(difference);
+      f.elements.remark.required = !!difference && f.elements.settle.value === 'close';
+    } catch { out.textContent += ' · Check the amount.'; }
+  }
+  document.addEventListener('change', updatePayment);
+  document.addEventListener('input', updatePayment);
   document.addEventListener('input', e => { if (e.target.id === 'pq') palette(); });
   document.addEventListener('change', e => { const live = e.target.closest?.('form[data-live]'); if (live) { const at = [...live.elements].indexOf(e.target); G.Own.choose(new FormData(live)); render(); document.querySelector('form[data-live]')?.elements[at]?.focus({ preventScroll: true }); return; } if (e.target.dataset?.own) { own(e.target.dataset.own, [...e.target.files]); e.target.value = ''; } });
   document.addEventListener('keydown', e => {
@@ -10031,7 +10577,7 @@ function start(kept) {
     document.addEventListener(off, e => { if (e.target.closest?.('[data-tip]')) hideTip(); });
   }
   addEventListener('scroll', hideTip, { passive: true });
-  $('#role').addEventListener('change', e => { halt(); follow(); S().user = Number(e.target.value); save(); render(); });
+  $('#role').addEventListener('change', e => { halt(); follow(); C.useUser(e.target.value); save(); render(); });
   addEventListener('hashchange', () => {
     const m = flash, show = () => { arrived(); render(m); scrollTo(0, 0); $('h1')?.focus({ preventScroll: true }); };
     flash = null; G.ui.sure = false;
