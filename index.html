@@ -650,6 +650,14 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
   .financeLedger .ledgerSummary{gap:4px 14px;margin:6px 0}
   .financeLedger .ledgerSummary .soft{margin-right:auto}
   .financeLedger .ledgerHelp[open]{flex-basis:100%}
+  .financeLedger .ledgerHint{font-size:14px;gap:3px 16px;margin:3px 0 8px;line-height:1.4}
+  .financeLedger .ledgerHint .ledgerHelp{margin-left:auto}
+  .financeLedger .ledgerHint summary{min-height:24px;padding:0}
+  #main[data-at=ledger]>.head a,#main[data-at=journal]>.head a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+  .financeLedger .balanceDetail>summary{justify-content:flex-end;min-height:24px;padding:0;color:var(--ink)}
+  .financeLedger .balanceDetail>summary::before{color:var(--act)}
+  .financeLedger .balanceDetail>small{display:block;line-height:1.55}
+  .financeLedger .ledgerReason abbr{color:var(--soft);text-decoration:none;cursor:help}
   .financeLedger .figs{margin:6px 0 9px;gap:8px}
   .financeLedger .figs .fig{padding:8px 12px;gap:3px}
   .financeLedger>.panel{padding:9px 13px;margin:0 0 8px}
@@ -670,6 +678,10 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
   .financeLedger .figs .fig{flex-direction:row-reverse;align-items:center;justify-content:space-between;flex-wrap:wrap}
   .financeLedger .figs .fig b{font-size:19px}
   .financeLedger .ledgerFilters :is(input,select,button){padding-block:4px;min-height:34px}
+}
+@media screen and (min-width:1300px) {
+  .financeLedger td:has(>button[data-ledger-line]){white-space:nowrap}
+  .financeLedger .ledgerReason{width:125px}
 }
 @media screen and (max-width:780px) {
   .financeLedger .ledgerFilters>label:first-of-type{flex-basis:100%}
@@ -4172,13 +4184,20 @@ const batchOut = m => { const x = get('lots', m.lot); return `${batchKey(x.b)}|$
 function trace(typed, p) {
   const k = batchKey(typed), of = new Set(T('lots').filter(l => (!p || l.p === p) && batchKey(l.b) === k).map(l => l.id)), rows = [], put = (step, on, paper, link, who, w, lot, q, c) => rows.push({ step, on, paper, link, who, w, p: lot.p, exp: lot.exp, q, c });
   if (!k) return rows;
+  // A batch code may appear on more than one SKU in the very same order.
   const out = {}, door = Object.fromEntries(T('wh').map(w => [w.id, stillHere(w.id, S.today)]));
-  T('moves').filter(m => m.ol && of.has(m.lot) && ['sale', 'free_issue', 'sale_reversal'].includes(m.t)).forEach(m => { const o = get('ol', m.ol).o, r = out[`${o}|${m.w}`] = out[`${o}|${m.w}`] || { o: get('orders', o), on: m.on, w: m.w, lots: new Set(), q: 0 }; r.lots.add(m.lot); r.q -= m.q; });
+  T('moves').filter(m => m.ol && of.has(m.lot) && ['sale', 'free_issue', 'sale_reversal'].includes(m.t)).forEach(m => { const o = get('ol', m.ol).o, r = out[`${o}|${m.w}|${m.lot}`] = out[`${o}|${m.w}|${m.lot}`] || { o: get('orders', o), on: m.on, w: m.w, lots: new Set(), q: 0 }; r.lots.add(m.lot); r.q -= m.q; });
   const gone = Object.values(out).filter(r => r.q > 0).map(r => { const i = r.o.inv ? get('inv', r.o.inv) : null, here = Math.min(r.q, sum([...r.lots].flatMap(l => door[r.w][l] || []).filter(x => i && x.i === i.id), x => x.q)); return { ...r, i, here, lot: get('lots', [...r.lots][0]), who: cust(r.o.c).name }; });
   const say = (r, step, q) => put(step, r.on, [r.i && r.i.no, r.o.po || r.o.ref].filter(Boolean).join(', '), r.i ? `invoice-${r.i.id}` : `order-${r.o.id}`, r.who, r.w, r.lot, q, r.o.c);
   gone.filter(r => r.here).forEach(r => say(r, 'Invoiced, may still be here', r.here));
   onRoad().forEach(t => T('trl').filter(l => l.t === t.id && of.has(l.lot)).forEach(l => put('On the road between our stores', t.load, `${t.ref} to ${wh(t.b).code}`, `transfer-${t.id}`, '', t.a, get('lots', l.lot), l.ql)));
   T('ships').forEach(s => shipLines(s).filter(l => (!p || l.p === p) && filled(l.b) && batchKey(l.b) === k && live(s)).forEach(l => put(s.st === 'draft' ? 'On its way to us' : 'Received', s.on || S.today, `${s.ref}, supplier invoice ${s.no}`, `shipment-${s.id}`, get('sup', s.sup).name, s.wh, l, s.st === 'draft' ? l.inv : l.rec)));
+  const changes = { opening: 'Opening stock', transfer_in: 'Moved here', disposal: 'Written off', count_adjust: 'Count difference' };
+  for (const m of T('moves')) {
+    if (!of.has(m.lot) || !changes[m.t]) continue;
+    const transfer = m.t === 'transfer_in' && T('trf').find(t => t.ref === m.ref);
+    put(changes[m.t], m.on, [m.ref, m.why].filter(Boolean).join(' · ') || changes[m.t], transfer ? `transfer-${transfer.id}` : `product-${m.p}`, '', m.w, get('lots', m.lot), m.q);
+  }
   gone.filter(r => r.q > r.here).forEach(r => say(r, 'Shipped', r.q - r.here));
   T('rets').filter(r => of.has(r.lot)).forEach(r => { const c = r.ol ? get('orders', get('ol', r.ol).o).c : r.c; put('Returned', r.on, r.ref, r.i ? `invoice-${r.i}` : 'returns', c ? cust(c).name : '', get('lots', r.lot).w, get('lots', r.lot), r.q, c); });
   T('lots').filter(l => of.has(l.id) && l.q > 0).forEach(l => put('On the shelf', S.today, `${{ good: 'Good', quarantine: 'Quarantine', damaged: 'Damaged', expired: 'Expired' }[l.st]}${stopped(l.p, l.b) ? ', batch stopped' : ''}${l.h ? `, ${l.h} held for orders` : ''}`, `product-${l.p}`, '', l.w, l, l.q));
@@ -7943,7 +7962,7 @@ function stock(code) {
     cards.push(H`<a class="ware" href="#product-${p.id}"><span class="plinth">${G.UI.pic(p)}</span><strong>${p.name}</strong><small class="mono">${p.sku}</small><span class="avail"><b>${num(free)}</b> available</span><small>${num(q)} on hand${h ? `, ${num(h)} held` : ''}${bad ? `, ${num(bad)} blocked` : ''}</small>${!q ? H`<span class="chip bad">Out of stock</span>` : left !== null && left <= C.state.set.expiry_watch_days ? H`<span class="chip ${left <= C.state.set.expiry_alert_days ? 'bad' : 'warn'}">${left <= 0 ? 'Expired' : left + ' days left'}</span>` : ''}</a>`);
     return H`<tr data-href="product-${p.id}"><td><span class="named">${G.UI.pic(p)}<span>${link('product-' + p.id, p.name)}<span class="sku">${p.sku}</span></span></span></td>${ws.map(x => H`<td class="num">${num(sum(l.filter(y => y.w === x.id), y => y.q))}</td>`)}<td class="num"><b>${num(q)}</b></td><td class="num">${num(h)}</td><td class="num">${num(bad)}</td><td class="num">${num(q - h - bad)}</td><td>${q ? expiry(l.map(x => x.exp).filter(Boolean).sort()[0]) : H`<span class="chip bad">Out of stock</span>`}</td>${cost && H`<td class="num">${show(toCents(v))}</td>`}</tr>`;
   });
-  return page('Stock', 'Available is what can still be promised: on hand, less held, less anything not in good condition.', H`${blindOf()}<div class="row between toolbar"><nav class="tabs" aria-label="Warehouse"><a href="#stock" ${w ? '' : H`aria-current="page"`}>All</a>${T('wh').map(x => H`<a href="#stock-${x.code}" ${w === x ? H`aria-current="page"` : ''}>${x.name}</a>`)}</nav><div class="tabs">${[['tiles', 'grid', 'Goods'], ['table', 'list', 'Table']].map(([v, i, t]) => H`<button type="button" data-act="view" data-v="${v}" ${(v === 'tiles') === tiles ? H`aria-current="true"` : ''}>${icon(i)}<span>${t}</span></button>`)}</div></div>${tiles ? roll(cards, 'goods', 'Goods') : panel('', table(['Product', ...ws.map(x => [x.code, 1]), ['On hand', 1], ['Held', 1], ['Blocked', 1], ['Available', 1], 'Next best before', ...(cost ? [['Value SGD', 1]] : [])], rows, { foot: cost && H`<tr><td colspan="${ws.length + 6}">Total at first-in, first-out cost</td><td class="num">${show(toCents(total))}</td></tr>` }))}`, H`<a class="btn" href="#inventory">Stock report</a>`);
+  return page('Stock', 'Available is what can still be promised: on hand, less held, less anything not in good condition.', H`${blindOf()}<div class="row between toolbar"><nav class="tabs" aria-label="Warehouse"><a href="#stock" ${w ? '' : H`aria-current="page"`}>All</a>${T('wh').map(x => H`<a href="#stock-${x.code}" ${w === x ? H`aria-current="page"` : ''}>${x.name}</a>`)}</nav><div class="tabs">${[['tiles', 'grid', 'Goods'], ['table', 'list', 'Table']].map(([v, i, t]) => H`<button type="button" data-act="view" data-v="${v}" ${(v === 'tiles') === tiles ? H`aria-current="true"` : ''}>${icon(i)}<span>${t}</span></button>`)}</div></div>${tiles ? roll(cards, 'goods', 'Goods') : panel('', table(['Product', ...ws.map(x => [x.code, 1]), ['On hand', 1], ['Held', 1], ['Blocked', 1], ['Available', 1], 'Next best before', ...(cost ? [['Value SGD', 1]] : [])], rows, { foot: cost && H`<tr><td colspan="${ws.length + 6}">Total at first-in, first-out cost</td><td class="num">${show(toCents(total))}</td></tr>` }))}`, H`<a class="btn" href="#inventory">Stock report</a><a class="btn" href="#batch">Batch trace</a>`);
 }
 const MOVES = { opening: 'Opening balance', receipt: 'Received', transfer_out: 'Transfer out', transfer_in: 'Transfer in', transfer_cost: 'Border cost added', sale: 'Sold', free_issue: 'Given free', sale_reversal: 'Invoice cancelled', customer_return: 'Customer return', status_out: 'Condition changed', status_in: 'Condition changed', disposal: 'Written off', count_adjust: 'Count difference', cost_trueup: 'Freight corrected', cogs_trueup: 'Freight corrected (sold)' };
 // Work back from physical on-hand. Earlier moves may have been compacted into opening stock.
@@ -7960,11 +7979,12 @@ function balancesByLot(product) {
   }
   return after;
 }
+const batchLink = b => b ? H`<a href="#batch-${encodeURIComponent(b)}" title="Trace this batch">${b}</a>` : '—';
 function productPage(id) {
   const after = balancesByLot(prod(id).id);
-  const p = prod(id), cost = can('cost.view'), move = can('stock.move'), lots = T('lots').filter(l => l.p === p.id && l.q > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.exp < b.exp ? -1 : 1)), layers = T('layers').filter(l => l.p === p.id && l.left > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id)), mv = some('moves' + p.id, T('moves').filter(m => m.p === p.id && m.on >= C.state.base && seenAt(m.w)).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id), m => H`<tr><td>${day(m.on, false)}</td><td>${MOVES[m.t]}${m.why && H`<br><small>${m.why}</small>`}</td><td>${wh(m.w).code}</td><td class="mono">${m.lot && get('lots', m.lot).b}</td><td class="num">${m.q ? (m.q > 0 ? '+' : '') + num(m.q) : ''}</td><td class="num">${after.has(m.id) ? num(after.get(m.id)) : '—'}</td>${cost && H`<td class="num">${show(toCents(m.v))}</td>`}<td class="mono">${m.ref}</td></tr>`);
+  const p = prod(id), cost = can('cost.view'), move = can('stock.move'), lots = T('lots').filter(l => l.p === p.id && l.q > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.exp < b.exp ? -1 : 1)), layers = T('layers').filter(l => l.p === p.id && l.left > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id)), mv = some('moves' + p.id, T('moves').filter(m => m.p === p.id && m.on >= C.state.base && seenAt(m.w)).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id), m => H`<tr><td>${day(m.on, false)}</td><td>${MOVES[m.t]}${m.why && H`<br><small>${m.why}</small>`}</td><td>${wh(m.w).code}</td><td class="mono">${batchLink(m.lot && get('lots', m.lot).b)}</td><td class="num">${m.q ? (m.q > 0 ? '+' : '') + num(m.q) : ''}</td><td class="num">${after.has(m.id) ? num(after.get(m.id)) : '—'}</td>${cost && H`<td class="num">${show(toCents(m.v))}</td>`}<td class="mono">${m.ref}</td></tr>`);
   const on = sum(lots, l => l.q), held = sum(lots, l => l.h), stuck = sum(lots.filter(l => l.st !== 'good'), l => l.q - l.h), worth = toCents(sum(layers, l => l.left * l.c));
-  return page(p.name, `${p.sku}, ${p.ctn} per carton, barcode ${p.barcode}`, H`${blindOf()}<section class="panel show"><span class="plinth">${G.UI.pic(p)}</span><dl class="stats"><div><dt>Available</dt><dd>${num(on - held - stuck)}</dd></div><div><dt>On hand</dt><dd>${num(on)}</dd></div><div><dt>Held for orders</dt><dd>${num(held)}</dd></div>${cost ? H`<div><dt>Value at landed cost, SGD</dt><dd>${show(worth)}</dd></div><div><dt>Average unit cost</dt><dd>${C.fixed(on ? C.div(sum(layers, l => l.left * l.c), on) : 0, 4)}</dd></div>` : ''}</dl></section>${sheets('About this product', [['batches', `Batches ${lots.length}`, H`${panel('Batches on the shelf', H`<p class="soft">Picked in this order: the batch that expires first goes out first.</p>${table(['Where', 'Batch', 'Best before', 'Condition', ['On hand', 1], ['Held', 1], ...(move ? ['Change'] : [])], lots.map(l => H`<tr><td>${wh(l.w).code}</td><td class="mono">${l.b}</td><td>${expiry(l.exp)}</td><td>${chip(l.st)}${C.stopped(l.p, l.b) ? H` <span class="chip bad">Stopped</span>` : l.st === 'good' && l.exp && l.exp < addDays(C.state.today, C.state.set.min_days_to_expiry_for_sale) ? H`<br><small class="look">${l.exp <= C.state.today ? 'Past its date' : 'Too short to sell'}</small>` : ''}</td><td class="num"><b>${num(l.q)}</b><br><small>${Math.floor(l.q / p.ctn)} ctn${l.q % p.ctn ? ` + ${l.q % p.ctn}` : ''}</small></td><td class="num">${num(l.h)}</td>${move && H`<td><details><summary>Mark or write off</summary>${form('status', H`<input name="q" inputmode="numeric" placeholder="Units" value="${C.free(l) || ''}" aria-label="Units" required><select name="to" aria-label="New condition">${options([['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged'], ['expired', 'Expired']].filter(x => x[0] !== l.st), 'damaged')}</select><input name="why" placeholder="Reason" aria-label="Reason" required><div class="row"><button class="btn sm">Change condition</button>${l.st !== 'good' && H`<button class="btn sm stop" name="write" value="1">Ask to write off</button>`}</div>`, { id: l.id, c: 'stack', style: 'min-width:220px' })}${C.stopped(l.p, l.b) ? '' : form('stop', H`<input type="hidden" name="b" value="${l.b}"><b>Recall or complaint</b><input name="why" placeholder="Reason" aria-label="Reason to stop the batch" required><button class="btn sm stop">Stop the whole batch ${l.b}</button>`, { id: p.id, c: 'stack', style: 'min-width:220px;margin-top:14px' })}</details>${l.st !== 'good' && can('inbound.cost') ? ofBatch(l) : ''}</td>`}</tr>`), { empty: 'Nothing on the shelf.' })}`)}${stops(p, move)}`],
+  return page(p.name, `${p.sku}, ${p.ctn} per carton, barcode ${p.barcode}`, H`${blindOf()}<section class="panel show"><span class="plinth">${G.UI.pic(p)}</span><dl class="stats"><div><dt>Available</dt><dd>${num(on - held - stuck)}</dd></div><div><dt>On hand</dt><dd>${num(on)}</dd></div><div><dt>Held for orders</dt><dd>${num(held)}</dd></div>${cost ? H`<div><dt>Value at landed cost, SGD</dt><dd>${show(worth)}</dd></div><div><dt>Average unit cost</dt><dd>${C.fixed(on ? C.div(sum(layers, l => l.left * l.c), on) : 0, 4)}</dd></div>` : ''}</dl></section>${sheets('About this product', [['batches', `Batches ${lots.length}`, H`${panel('Batches on the shelf', H`<p class="soft">Picked in this order: the batch that expires first goes out first.</p>${table(['Where', 'Batch', 'Best before', 'Condition', ['On hand', 1], ['Held', 1], ...(move ? ['Change'] : [])], lots.map(l => H`<tr><td>${wh(l.w).code}</td><td class="mono">${batchLink(l.b)}</td><td>${expiry(l.exp)}</td><td>${chip(l.st)}${C.stopped(l.p, l.b) ? H` <span class="chip bad">Stopped</span>` : l.st === 'good' && l.exp && l.exp < addDays(C.state.today, C.state.set.min_days_to_expiry_for_sale) ? H`<br><small class="look">${l.exp <= C.state.today ? 'Past its date' : 'Too short to sell'}</small>` : ''}</td><td class="num"><b>${num(l.q)}</b><br><small>${Math.floor(l.q / p.ctn)} ctn${l.q % p.ctn ? ` + ${l.q % p.ctn}` : ''}</small></td><td class="num">${num(l.h)}</td>${move && H`<td><details><summary>Mark or write off</summary>${form('status', H`<input name="q" inputmode="numeric" placeholder="Units" value="${C.free(l) || ''}" aria-label="Units" required><select name="to" aria-label="New condition">${options([['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged'], ['expired', 'Expired']].filter(x => x[0] !== l.st), 'damaged')}</select><input name="why" placeholder="Reason" aria-label="Reason" required><div class="row"><button class="btn sm">Change condition</button>${l.st !== 'good' && H`<button class="btn sm stop" name="write" value="1">Ask to write off</button>`}</div>`, { id: l.id, c: 'stack', style: 'min-width:220px' })}${C.stopped(l.p, l.b) ? '' : form('stop', H`<input type="hidden" name="b" value="${l.b}"><b>Recall or complaint</b><input name="why" placeholder="Reason" aria-label="Reason to stop the batch" required><button class="btn sm stop">Stop the whole batch ${l.b}</button>`, { id: p.id, c: 'stack', style: 'min-width:220px;margin-top:14px' })}</details>${l.st !== 'good' && can('inbound.cost') ? ofBatch(l) : ''}</td>`}</tr>`), { empty: 'Nothing on the shelf.' })}`)}${stops(p, move)}`],
 cost && ['layers', 'Cost layers', panel('Cost layers', H`<p class="soft">Valued in this order: the stock that arrived first leaves the books first. That is why the picked batch and the booked cost can differ.</p>${table(['Where', 'Arrived', 'From', ['Units left', 1], ['Unit cost', 1], ['Value SGD', 1], ''], layers.map(l => H`<tr><td>${wh(l.w).code}</td><td>${day(l.on)}</td><td>${l.src[0].toUpperCase() + l.src.slice(1)}</td><td class="num">${num(l.left)}</td><td class="num">${C.fixed(l.c, 4)}</td><td class="num">${show(toCents(l.left * l.c))}</td><td>${l.prov ? H`<span class="chip warn">Estimate</span>` : ''}</td></tr>`))}`)],
 ['moves', 'Every movement', panel('Every movement', H`${table(['Date', 'What', 'Where', 'Batch', ['Units', 1], ['Lot balance', 1], ...(cost ? [['Value SGD', 1]] : []), 'Document'], mv.rows)}${mv.more}`)]])}`);
 }
@@ -7974,8 +7994,17 @@ function stops(p, move) {
 }
 /** One batch on its way: from the supplier over our shelves to every customer who has goods of it. */
 function batchPage(b) {
-  b = String(b || '').trim(); const rows = C.trace(b), l = T('stops').filter(x => !x.lift && C.batchKey(x.b) === C.batchKey(b)), calls = l.length ? C.recalls().filter(r => l.includes(r.x)) : [], names = [...new Set(calls.flatMap(r => r.who))];
-  return page('Batch trace', `Batch ${b}: what may still stand at our own door, where it came from, where it is now and who received it.`, H`${names.length ? H`<div style="margin-bottom:16px">${flag('stop', H`${names.join(', ')}. When all of them know, tell an approver, who ticks it under ${can('look') ? link('answers', 'Please have a look') : 'Please have a look'}.`, `${many(names.length, 'customer')} to call`)}</div>` : ''}${panel('', table(['Step', 'Date', 'Document', 'Supplier or customer', 'Warehouse', 'Product', 'Expiry', ['Units', 1]], rows.map(r => H`<tr><td>${r.step}</td><td>${day(r.on)}</td><td>${link(r.link, r.paper)}</td><td>${r.who}</td><td>${wh(r.w).code}</td><td>${prod(r.p).name}<span class="sku">${prod(r.p).sku}</span></td><td>${r.exp ? day(r.exp) : ''}</td><td class="num">${num(r.q)}</td></tr>`), { empty: 'No batch with this number is in these books. Spaces, dashes and the word LOT do not matter.' }))}`, l.length ? H`<a class="btn" href="#product-${l[0].p}">The product</a>` : false);
+  try { b = decodeURIComponent(b || '').trim(); } catch { b = String(b || '').trim(); }
+  const rows = C.trace(b).filter(r => seenAt(r.w)), l = T('stops').filter(x => !x.lift && C.batchKey(x.b) === C.batchKey(b)), calls = l.length ? C.recalls().filter(r => l.includes(r.x)) : [], names = [...new Set(calls.flatMap(r => r.who))];
+  const search = form('traceBatch', H`<label class="row">Batch number <input name="batch" value="${b}" required maxlength="80" placeholder="e.g. HUM2611A"></label><button class="btn go">Trace</button>`, { c: 'panel row toolbar' });
+  const back = H`<a class="btn" href="#stock">Stock</a>`;
+  if (!b) return page('Batch trace', 'Find suppliers, stock on hand and customers for a batch.', H`${blindOf()}${search}`, back);
+  const batches = new Map(T('lots').filter(x => C.batchKey(x.b) === C.batchKey(b) && seenAt(x.w)).map(x => [x.p, x.b]));
+  const movements = can('finance.manage') && !C.counting().length && batches.size ? H`<div class="row toolbar"><b>Stock movements</b>${[...batches].map(([p, batch]) => {
+    const hash = G.UI.ledgerHash(new Map([['mode','stock'], ['item',p], ['query',batch]]));
+    return H`<a class="btn sm" href="#${hash}">${prod(p).sku}</a>`;
+  })}</div>` : '';
+  return page('Batch trace', `Batch ${b} · Supplier, stock and customer history`, H`${blindOf()}${search}${movements}${names.length ? H`<div style="margin-bottom:16px">${flag('stop', H`${names.join(', ')}. When all of them know, tell an approver, who ticks it under ${can('look') ? link('answers', 'Please have a look') : 'Please have a look'}.`, `${many(names.length, 'customer')} to call`)}</div>` : ''}${panel('', table(['Step', 'Date', 'Document', 'Supplier or customer', 'Warehouse', 'Product', 'Expiry', ['Units', 1]], rows.map(r => H`<tr><td>${r.step}</td><td>${day(r.on)}</td><td>${link(r.link, r.paper)}</td><td>${r.who}</td><td>${wh(r.w).code}</td><td>${link('product-' + r.p, prod(r.p).name)}<span class="sku">${prod(r.p).sku}</span></td><td>${r.exp ? day(r.exp) : ''}</td><td class="num">${num(r.q)}</td></tr>`), { empty: 'No batch with this number is visible. Check the batch number or select it from Stock.' }))}`, back);
 }
 function transfers(route) {
   const at = c => T('wh').find(w => w.code === c), [x, y] = (route || '').split('-').map(at), [a, b] = x && y ? [x, y] : [at('JB'), at('SH')], S = C.state, may = can('stock.move'), sold = {}, there = {}, need = {};
@@ -8716,10 +8745,13 @@ const fields = ['Entry number', 'Customer ID', 'Entry type', 'Entry date', 'Invo
 function paymentStatus(i) {
   if (!i) return '';
   if (i.st === 'cancelled') return 'Cancelled';
-  if (i.bal > 0) return i.bal < i.total ? 'Partly paid' : 'Unpaid';
+  const paid = sum(T('ral').filter(a => a.i === i.id), a => a.v);
+  const credited = T('notes').some(n => n.i === i.id && n.st === 'issued' && n.kind === 'credit');
+  if (i.bal > 0) return paid > 0 ? 'Partly paid' : credited ? 'Partly credited' : 'Unpaid';
   if (i.total && T('notes').some(n => n.i === i.id && n.st === 'issued' && n.returnRef) &&
     C.invLines(i).filter(l => !l.free).every(l => l.ret >= l.q)) return 'Adjusted with return credit';
   if (T('notes').some(n => n.i === i.id && n.st === 'issued' && n.cancelForPayment)) return 'Adjusted with cancellation credit';
+  if (credited && !paid) return 'Credited';
   return 'Paid';
 }
 function comments(e) { return (e.remarks || []).map(r => `${r.at} · ${actor(r.by)} · ${r.what}`).join('\n'); }
@@ -8766,8 +8798,10 @@ function entryDetails(r) {
       ${field('Why is the link changing?', 'why', '', {req:1})}
       <button class="btn sm">Replace invoice links</button>`,{id:r.id,c:'stack'})}</details>`;
 }
-function customerTools(key) {
+function customerTools(key, paymentTarget) {
   const open = C.openInvoices(key), c = C.cust(key), S = C.state;
+  // A link is only a suggestion. Validate it against this customer's current open invoices.
+  const target = open.find(i => paymentTarget === 'pay-' + i.id);
   const credits = T('rcpt').filter(r => r.c === c.id && C.creditAvailable(r));
   const choices = r => [r.id, r.ref+' · SGD '+show(r.left)];
   const eligible = credits.filter(C.correctable);
@@ -8775,11 +8809,12 @@ function customerTools(key) {
   const date = {type:'date', min:S.base, max:S.today, req:1};
   return H`<section class="panel"><div class="row between"><b>Open invoices · SGD ${show(due)}</b><b>Net today · SGD ${balance(net * 100)}</b>
     ${btn('excel', 'Full internal ledger', { d: { what: 'customerLedger', key } })}</div>
-    <details><summary>Record payment</summary>
+    ${paymentTarget && !target && H`<small>This invoice is no longer open for this customer. Check payment status before entering a receipt.</small>`}
+    <details${target && ' open'}><summary>Record payment</summary>
     ${U.form('ledgerPayment', H`<p class="soft">Leave invoices clear to keep the payment on account. For a partial payment, choose one invoice. Select several to close them together.</p>
-      <div class="fields">${open.map(i => H`<label class="tick"><input type="checkbox" name="invoices[]" value="${i.id}" data-receivable="${i.bal}"> ${i.no} · SGD ${show(i.bal)}</label>`)}</div>
+      <div class="fields">${open.map(i => H`<label class="tick"><input type="checkbox" name="invoices[]" value="${i.id}" data-receivable="${i.bal}"${target === i && ' checked'}> ${i.no} · SGD ${show(i.bal)}</label>`)}</div>
       ${credits.length > 0 && open.length > 0 && H`${select('Existing credit · use zero new cash','credit',credits.map(choices),'',{blank:'New payment'})}`}
-      <p data-payment-summary="">Selected · SGD 0.00</p>
+      <p data-payment-summary="">Selected · SGD ${show(target?.bal || 0)}</p>
       <div class="fields">${field('Money received, SGD', 'amount','',{dec:1, req:1})}${field('Payment date','on',S.today,date)}
       ${select('Apply payment','settle',[['partial','Reduce one invoice or leave on account'],['close','Mark selected invoices paid']])}
       ${select('Method','how',[['transfer','Bank transfer'],['paynow','PayNow'],['cash','Cash'],['cheque','Cheque']])}
@@ -8877,16 +8912,23 @@ function reportData(arg = '') {
   const kind = reportDefs.some(d => d[0] === which) ? which : 'status', S = C.state;
   const from = f || S.base, to = t || S.today;
   if (mode !== 'reports' || !validDay(from, '1900-01-01', S.today) || !validDay(to, from, S.today)) throw new C.Rule('ledger.date', 'Choose a valid date range through today.');
-  const company = c => C.cust(c).name;
+  const company = c => C.cust(c).name, targets = new Map();
   let rows = [], head = [], label = reportDefs.find(d => d[0] === kind)[1], help;
   if (kind === 'status') {
     help = 'All invoices raised in this range, including paid ones. Status and outstanding are current. Age starts on the invoice date.';
-    head = ['Customer', 'Invoice', 'Issued', 'Due', 'Age days', 'Invoice SGD', 'Due now SGD', 'Payment status', 'Remarks'];
+    head = ['Customer', 'Invoice', 'Issued', 'Due', 'Age days', 'Invoice SGD', 'Due now SGD', 'Payment status', 'Remarks', 'Applied documents'];
     for (const i of T('inv').filter(i => i.kind !== 'opening' && i.no && i.on >= from && i.on <= to && ['issued','cancelled'].includes(i.st))) {
       const state = paymentStatus(i), days = C.days(i.on, S.today);
       if ((status && status !== state) || (age && (i.bal <= 0 || age !== bucket(days)))) continue;
       const remarks = T('ar').filter(e => e.c === i.c && e.i === i.id && e.kind === 'invoice').map(comments).join('\n');
-      rows.push([company(i.c),i.no,i.on,i.due,i.bal > 0 ? days : '',fixed(i.total,2),fixed(i.bal,2),state,remarks]);
+      const amounts = new Map();
+      for (const a of T('ral')) if (a.i === i.id) amounts.set(a.r,(amounts.get(a.r) || 0) + a.v);
+      const docs = [
+        ...T('rcpt').filter(r => r.c === i.c && amounts.get(r.id) > 0).map(r => r.ref),
+        ...T('notes').filter(n => n.i === i.id && n.c === i.c && n.st === 'issued').map(n => n.no)
+      ].filter(Boolean);
+      rows.push([company(i.c),i.no,i.on,i.due,i.bal > 0 ? days : '',fixed(i.total,2),fixed(i.bal,2),state,remarks,docs.join('; ')]);
+      targets.set(rows.at(-1), {customer:i.c, invoice:i.id, due:i.st === 'issued' && i.bal > 0, docs});
     }
   } else if (kind === 'balances') {
     help = 'Current balances for all customers. A negative amount is a credit. Open invoice totals are separate from other debits and credits.';
@@ -8916,11 +8958,11 @@ function reportData(arg = '') {
     }
   }
   if (query) rows = rows.filter(r => r.join(' ').toLowerCase().includes(query.toLowerCase()));
-  return {kind, head, rows, label, help, from, to, query, status, age};
+  return {kind, head, rows, label, help, from, to, query, status, age, targets};
 }
 function financeReport(arg) {
   const x = reportData(arg), date = {type:'date',max:C.state.today,req:1};
-  const statuses = ['Unpaid','Partly paid','Paid','Cancelled','Adjusted with return credit','Adjusted with cancellation credit'];
+  const statuses = ['Unpaid','Partly paid','Paid','Partly credited','Credited','Cancelled','Adjusted with return credit','Adjusted with cancellation credit'];
   const ageBands = [0,31,61,91,121].map(bucket);
   const body = H`<form class="ledgerFilters" data-do="ledger"><input type="hidden" name="mode" value="reports">
     ${select('Report','item',reportDefs,x.kind)}
@@ -8928,7 +8970,25 @@ function financeReport(arg) {
     ${field('Find','query',x.query,{ph:'Customer, document or account'})}
     ${x.kind === 'status' && [select('Status','kind',statuses.map(k => [k,k]),x.status,{blank:'All statuses'}),select('Age','site',ageBands.map(k => [k,k]),x.age,{blank:'All ages'})]}
     <div class="row"><button class="btn go">Apply</button>${link('ledger-reports~'+x.kind,'Reset')}</div></form>`;
-  return page(x.label, '', H`<div class="financeLedger"><details class="ledgerHelp"><summary>Guide</summary>${x.help}</details>${body}${panel(x.rows.length+' rows', table(x.head, x.rows.map(r => H`<tr>${r.map(v => H`<td>${v}</td>`)}</tr>`)))}</div>`,
+  // Keep workbook cells as ordinary values and link the displayed rows by ID, never by name.
+  const numbers = {status:[4,5,6],balances:[1,2,3,4,5],credits:[6],bridge:[3,4,5,6,7,8,9]}[x.kind];
+  const visible = (_,j) => x.kind !== 'status' || j !== 8 || x.rows.some(r => r[8]);
+  const heads = x.head.map((v,j) => numbers.includes(j) ? [v,1] : v).filter(visible);
+  const lines = x.rows.map(r => {
+    const target = x.targets.get(r);
+    const cell = (v,j) => {
+      if (!target) return v;
+      const ledger = route('customer',target.customer);
+      if (j === 0) return link(ledger,v);
+      if (j === 1) return link('invoice-' + target.invoice,v);
+      if (j === 7 && target.due) return H`${v} · ${link(ledger + '~pay-' + target.invoice,'Record payment')}`;
+      if (j === 9) return target.docs.map(ref => H`${link(route('customer',target.customer,'','',ref),ref)} `);
+      return v;
+    };
+    return H`<tr>${r.map((v,j) => H`<td class="${numbers.includes(j) ? 'num' : ''}">${cell(v,j)}</td>`).filter(visible)}</tr>`;
+  });
+  const guidance = x.kind === 'status' && H`<div class="ledgerHint">Record payment opens the customer ledger. Unallocated receipts stay on account. Select an applied document to check a payment or credit.</div>`;
+  return page(x.label, '', H`<div class="financeLedger"><details class="ledgerHelp"><summary>Guide</summary>${x.help}</details>${body}${guidance}${panel(x.rows.length+' rows', table(heads,lines))}</div>`,
     H`${link('ledger','Ledger')}${btn('excel','Excel',{d:{what:'financeReport',key:arg}})}`);
 }
 U.FILES.financeReport = arg => {
@@ -8992,10 +9052,11 @@ function evidence(row, stock = false) {
   const special = !ordinary && (exceptional.has(kind) || !!reasonCode || !!reasonText);
   return { payment, reasonCode, reasonText, special };
 }
-const traceHead = ['Reason code', 'Recorded reason', 'Special', 'Receipt source', 'Method', 'Bank reference', 'Current allocations SGD'];
+const traceHead = ['Receipt source', 'Method', 'Bank reference', 'Current allocations SGD', 'Special', 'Recorded reason', 'Reason code'];
 function traceCells({reasonCode, reasonText, special, payment:p}) {
-  return [reasonCode, reasonText, special ? 'Yes' : 'No', p?.origin || '', p?.method || '', p?.bank || '',
-    p ? p.allocations.map(x => x.no + ' · ' + fixed(x.value,2)).join('; ') : ''];
+  return [p?.origin || '', p?.method || '', p?.bank || '',
+    p ? p.allocations.map(x => x.no + ' · ' + fixed(x.value,2)).join('; ') : '',
+    special ? 'Yes' : 'No', reasonText, reasonCode];
 }
 U.journalTrace = e => {
   const t = evidence(e);
@@ -9059,9 +9120,22 @@ function data(arg = '') {
   const reason = reasons.some(([code]) => code === reasonFilter) ? reasonFilter : '';
   // No invented opening for bank, creditors or the other accounts maintained externally.
   let opening = 0;
+  const openingParts = new Map();
+  function bringForward(kind, value) {
+    const part = openingParts.get(kind) || {label:titles[kind] || C.ENTRY_KINDS[kind] || kind, lines:0, value:0};
+    part.lines++;
+    part.value += value;
+    openingParts.set(kind, part);
+    opening += value;
+  }
   if (!stock && known) {
-    if (!customer) opening = key === 'stock' ? sum(S.bf, x => x[3]) : sum(T('ar').filter(e => e.on < S.base), e => e.v) * 100;
-    opening += total(all.filter(r => r.on < from));
+    // The GL begins at the demo start date. AR history before that date is in cents.
+    if (!customer && key === 'debtors') {
+      for (const e of T('ar')) if (e.on < S.base) bringForward(e.kind, e.v * 100);
+    } else if (!customer && key === 'stock') {
+      for (const layer of S.bf) bringForward('opening', layer[3]);
+    }
+    for (const r of all) if (r.on < from) bringForward(r.kind, r.v);
   }
   const rows = all.filter(r => r.on >= from);
   let closing = opening;
@@ -9076,7 +9150,7 @@ function data(arg = '') {
     [r.ref, r.meta, r.info, r.refs, r.label, r.site, r.account, r.reasonCode, r.reasonText, r.payment?.method, r.payment?.bank, r.payment?.origin,
       r.payment?.allocations.map(a => a.no).join(' ')].join(' ').toLowerCase().includes(query.toLowerCase()));
   return { mode, key, title, mixed, reason, reasons, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds,
-    rows, found, dr, cr, known, opening, closing };
+    rows, found, dr, cr, known, opening, closing, openingParts:[...openingParts.values()] };
 }
 U.ledgerData = data;
 U.journalSource = source;
@@ -9100,7 +9174,33 @@ function workbook(arg) {
   const events = [...new Set(x.found.map(r => r.voucher).filter(Boolean))];
   if (events.length) sheets.push({ name: 'Journal', head: ['Date', 'Reference', 'Transaction', 'Account', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...traceHead],
     rows: events.flatMap(e => e.lines.map(([a,v,w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? fixed(v, 4) : '', v < 0 ? fixed(-v, 4) : '', origin(e), ...U.journalTraceValues(e)])) });
+  if (x.openingParts.length) sheets.push({ name:'Opening detail', title:'Before ' + x.from + ' · Full ledger before filters',
+    head:['Source','Lines','Net SGD (+ Dr, - Cr)'],
+    rows:[...x.openingParts.map(p => [p.label,p.lines,fixed(p.value,4)]),['Opening balance','',fixed(x.opening,4)]] });
   return [`Ledger-${x.mode}-${x.key}-${x.to}`, sheets];
+}
+function balanceDetail(r, known) {
+  const prior = r.run - r.v;
+  return H`<details class="balanceDetail">
+    <summary title="Show calculation for ${r.ref}"><b>${balance(r.run)}</b></summary>
+    <small>${known ? 'Prior balance' : 'Prior movement'}<br>${balance(prior)}<br>
+    ${r.v < 0 ? '− Credit' : '+ Debit'} ${exact(Math.abs(r.v))}<br>
+    = ${balance(r.run)}</small>
+  </details>`;
+}
+function balanceGuide(x) {
+  if (!x.known || x.stock) return '';
+  const stockValue = !x.customer && x.key === 'stock';
+  const subject = stockValue ? 'stock value' : 'receivables';
+  return H`<div class="row ledgerHint">
+    <span>Debit (+) increases ${subject}. Credit (−) reduces ${subject}.</span>
+    <span>${stockValue ? 'Dr = debit · Cr = credit' : 'Dr = customer owes · Cr = customer credit'}</span>
+    <details class="ledgerHelp"><summary>Opening detail</summary>
+      <div>Before ${day(x.from)} · SGD</div>
+      ${x.openingParts.map(p => H`<div>${p.label} (${p.lines}) · ${balance(p.value)}</div>`)}
+      <b>Opening balance · ${balance(x.opening)}</b>
+      <div>Opening + debits − credits = closing balance. Select any running balance to see the calculation. Filters hide rows without changing balances.</div>
+    </details></div>`;
 }
 function ledger(arg = '') {
   if (!can('finance.manage')) return page('Ledger', 'Finance workspace', panel('Open the Finance view', H`<p>Choose Finance in the role menu to review account movements, customers and stock with their journals.</p><div class="row">${btn('ledgerFinance', 'Switch to Finance', { c: 'go' })}</div>`));
@@ -9125,8 +9225,8 @@ function ledger(arg = '') {
     customer ? 'The balance includes older entries. Invoice and order links show recorded matches. Historic entries may predate the journal.' :
     known ? 'Dr increases this asset. Cr reduces it. The balance includes amounts brought forward and entries handled separately in Tally.' :
     'Only transactions from this app are included. The opening from Tally is unknown, so this view shows cumulative movement for this period.';
-  const header = ['Date', 'Reference', ...(mixed ? ['Account'] : []), 'Transaction', 'Reason code', ...(stock ? ['Warehouse', 'Batch', ['In', 1], ['Out', 1], ['Lot balance', 1], ['Value SGD', 1]] :
-    [['Debit SGD', 1], ['Credit SGD', 1], ...(mixed ? [] : [[known ? 'Balance SGD' : 'Movement to date', 1]])])];
+  const header = ['Date', 'Reference', ...(mixed ? ['Account'] : []), 'Transaction', ...(stock ? ['Warehouse', 'Batch', ['In', 1], ['Out', 1], ['Lot balance', 1], ['Value SGD', 1]] :
+    [['Debit SGD', 1], ['Credit SGD', 1], ...(mixed ? [] : [[known ? 'Balance SGD' : 'Movement to date', 1]])]), 'Reason code'];
   const detail = (r, i) => H`<tr><td>${day(r.on)}</td>
     <td><b class="mono">${r.ref}</b>
       ${r.voucher && H`<button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
@@ -9136,14 +9236,18 @@ function ledger(arg = '') {
       ${r.payment ? paymentDetails(r.payment) : r.links.map(a => H` ${a}`)}
       ${customer && entryDetails(r)}
       ${stock && H`<details><summary>Cost source</summary><small>${r.by} · ${r.at}</small>${r.siteRef && H`<br><small>Units → balance · ${r.siteRef}</small>`}</details>`}</td>
-    <td class="ledgerReason">${r.reasonCode || (r.special ? 'Not recorded' : '—')}${r.reasonText && H`<br><small>${r.reasonText}</small>`}</td>
-    ${stock ? H`<td>${r.site}</td><td>${r.info}</td><td class="num">${r.q > 0 && r.q}</td><td class="num">${r.q < 0 && -r.q}</td><td class="num">${r.after ?? '—'}</td><td class="num">${exact(r.value)}</td>` :
-      H`<td class="num">${r.v > 0 && exact(r.v)}</td><td class="num">${r.v < 0 && exact(-r.v)}</td>${!mixed && H`<td class="num"><b>${balance(r.run)}</b></td>`}`}
+    ${stock ? H`<td>${r.site}</td><td>${r.info && link('batch-' + encodeURIComponent(r.info),r.info)}</td><td class="num">${r.q > 0 && r.q}</td><td class="num">${r.q < 0 && -r.q}</td><td class="num">${r.after ?? '—'}</td><td class="num">${exact(r.value)}</td>` :
+      H`<td class="num">${r.v > 0 && exact(r.v)}</td><td class="num">${r.v < 0 && exact(-r.v)}</td>${!mixed && H`<td class="num">${balanceDetail(r,known)}</td>`}`}
+    <td class="ledgerReason">${r.reasonCode || (r.special ? H`<b>Not recorded</b>` : H`<abbr title="No reason code expected">N/A</abbr>`)}${r.reasonText && H`<br><small>${r.reasonText}</small>`}</td>
     </tr>${r.voucher && H`<tr hidden id="voucher-${i}"><td colspan="${header.length}">${U.journalEntry(r.voucher)}</td></tr>`}`;
+  const missing = found.filter(r => r.special && !r.reasonCode).length;
+  const missingLink = reason === 'missing' ? link(route(mode,key,from,to,query,kind,site),'Clear missing code filter') :
+    missing > 0 && link(route(mode,key,from,to,query,kind,site,'missing'),missing + (missing === 1 ? ' line missing a code' : ' lines missing a code'));
   const summary = H`<div class="row between ledgerSummary"><b>${title}</b><span class="soft">${found.length} of ${rows.length} lines${found.length !== rows.length && ' · Totals cover the full period'}</span>
-    <details class="ledgerHelp"><summary>Guide</summary>${help} Reason codes come from source documents. A dash means no reason is expected, including ordinary invoices and payments. Special only shows exceptions or recorded reasons. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
-  const body = H`<div class="financeLedger">${head}${summary}${figures}
-    ${customer && customerTools(key)}${stock && stockExtras(x)}
+    ${missingLink}
+    <details class="ledgerHelp"><summary>Guide</summary>${help} N/A means no code is expected for an ordinary entry. Not recorded means a special entry lacks a code. Source notes are shown separately. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
+  const body = H`<div class="financeLedger">${head}${summary}${figures}${balanceGuide(x)}
+    ${customer && customerTools(key,arg.split('~')[8])}${stock && stockExtras(x)}
     ${panel('', table(header, found.map(detail), { empty: 'No matching entries. Try a wider period or reset the filters.' }))}</div>`;
   return page('Ledger', '', body,
     H`${customer && link('debtor-' + key, 'Payments and invoices')}${stock && link('product-' + key, 'Product details')}
@@ -10645,6 +10749,7 @@ function start(kept) {
     e.preventDefault();
     if (e.target.id === 'pform') { const a = document.querySelector('#plist a[aria-selected=true]'); if (a) go(a); return; }
     if (e.target.dataset.do === 'ledger') { location.hash = '#' + U.ledgerHash(new FormData(e.target)); return; }
+    if (e.target.dataset.do === 'traceBatch') { location.hash = '#batch-' + encodeURIComponent(new FormData(e.target).get('batch').trim()); return; }
     if (e.target.dataset.do === 'reportOn') { location.hash = `#inventory-${new FormData(e.target).get('on')}`; return; }
     if (e.target.dataset.do === 'excelFile') { UIACT.excel({ what: 'data', key: new FormData(e.target).get('from') }); return; }
     if (e.target.dataset.do === 'upload') { own('inbound', [...e.target.elements.files.files], e.target.elements.kind.value); return; }
