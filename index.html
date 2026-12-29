@@ -4203,11 +4203,13 @@ function addCostToLayer(root, delta, bill, ref, type = 'cost_trueup', final = tr
 const addUp = (a, b) => Object.keys(a).forEach(k => { a[k] += b[k] || 0; });
 
 // ---- inbound: papers, landed cost, receiving -------------------------------------------------------------
-const lineKind = t => /\b(gst|vat)\b/i.test(t) ? 'gst' : /storage|warehous\w* (rent|fee|charge)|rental/i.test(t) ? 'period' : 'landed';
+const lineKind = t => /\b(gst|vat)\b/i.test(t) ? 'gst' : /storage|warehous\w* (rent|fee|charge|handling)|handling at (?:the )?warehouse|rental/i.test(t) ? 'period' : 'landed';
 /** A warehouse bills storage and the work in its own hall together: that work is a cost of the month too.
     On a bill that also moves or clears goods the same words mean the terminal, and belong to the goods. */
 const hall = cs => { const t = cs.map(c => c.text).filter(x => !/\b(gst|vat|sst)\b/i.test(x)); return t.some(x => lineKind(x) === 'period') && !t.some(x => /freight|haulage|truck|lorry|transport|custom|clearance|permit|terminal|\bthc\b|duty|forward|agency|documentation|bill of lading|port\b/i.test(x)); };
-const chargeKind = (t, cs = []) => { const k = lineKind(t); return k === 'landed' && /handling|loading|labou?r|pallet|picking|packing|stuffing|inbound|outbound/i.test(t) && hall(cs) ? 'period' : k; };
+const chargeKind = (t, cs = []) => {
+  if (/^handling(?: fees?| charges?)?$/i.test(t.trim()) && !cs.some(c => /freight|haulage|truck|lorry|transport|custom|clearance|permit|terminal|\bthc\b|duty|forward|agency|documentation|bill of lading|port\b/i.test(c.text))) return 'period';
+  const k = lineKind(t); return k === 'landed' && /handling|loading|labou?r|pallet|picking|packing|stuffing|inbound|outbound/i.test(t) && hall(cs) ? 'period' : k; };
 const KINDS_OF_COST = { landed: 'Stock cost', gst: 'GST we claim back', period: 'Cost of the month', shared: 'Shared like the rest of the bill' };
 const common = (a, b) => {   // the letters two names share, the longest piece first
   if (!a || !b) return 0;
@@ -5086,6 +5088,11 @@ function offTruck(id, why) {
 const unitsAcross = t => sum(T('try').filter(x => x.t === t.id), x => x.q);
 /** x: the opposite of the bill for one crossing. What it had added to a unit comes off again. */
 function crossingBack(t, x) {
+  // Reverse historical capitalised documents on their original basis.
+  if (!landedPart(get('bills', x.tb))) {
+    if (!T('bills').some(b => b.tr === t.id && stands(b) && b.total > b.gst)) t.cost = 'missing';
+    return;
+  }
   const old = get('bills', x.tb), all = T('bills').filter(b => b.tr && b.no === old.no && b.from === old.from && b.date === old.date && !b.tb), whole = sum(all, b => unitsAcross(get('trf', b.tr))), per = div(sum(all, b => b.total - b.gst) * 100, Math.max(1, whole));
   for (const y of T('try').filter(y => y.t === t.id)) addCostToLayer(get('layers', y.l), -per, x.on, t.ref, 'transfer_cost', false);
   if (!T('bills').some(b => b.tr === t.id && stands(b) && landedPart(b) > 0)) t.cost = 'missing';
@@ -5107,15 +5114,16 @@ function transferCost(ids, total, gst, no, date, from, more = {}) {
   const imp = more.imp ?? 0;
   if (imp < 0 || imp > gst) throw new Rule('freight.split', 'The import GST is a part of the GST on this bill. It cannot be more.');
   const asked = settled([oldPaper('bill', date), billTwin({ no, date: date || S.today, total, from: by }, all), ...gstDoubts(all, total, gst, imp, date || S.today, total - gst)]), made = [];
-  const on = postingDate(date), ly = t => T('try').filter(x => x.t === t.id), units = all.map(t => sum(ly(t), x => x.q)), whole = sum(units, x => x), per = div((total - gst) * 100, whole), out = { stock: 0, cogs: 0, other: 0 };
+  const on = postingDate(date), ly = t => T('try').filter(x => x.t === t.id), units = all.map(t => sum(ly(t), x => x.q)), whole = sum(units, x => x), per = 0, out = { stock: 0, cogs: 0, other: 0 };
+  if (!whole) throw new Rule('transfer.empty', 'Post the arrival before its transport bill.');
   let [left, tax, border] = [total, gst, imp];
   all.forEach((t, i) => {
     const last = i === all.length - 1, v = last ? left : div(total * units[i], whole), g = last ? tax : div(gst * units[i], whole), m = last ? border : div(imp * units[i], whole);
     left -= v; tax -= g; border -= m;
-    made.push(add('bills', { tr: t.id, from: by, no, date: date || S.today, on, job: null, total: v, gst: g, per: 0, dup: 0, lines: [], est: 0, made: S.today, imp: m, wait: 0, mv: [], acc: more.acc || null, typed: 1 }));
-    for (const x of ly(t)) addUp(out, addCostToLayer(get('layers', x.l), per, on, t.ref, 'transfer_cost', false));
+    made.push(add('bills', { tr: t.id, from: by, no, date: date || S.today, on, job: null, total: v, gst: g, per: v - g, dup: 0, lines: [], est: 0, made: S.today, imp: m, wait: 0, mv: [], acc: more.acc || null, typed: 1 }));
+    // Draft §3.3. Warehouse transfers never increase inventory or cost of sales.
     t.cost = 'final';
-    audit(`${t.ref}: border cost of ${show(v - g)} added to ${units[i]} units`, `transfer-${t.id}`);
+    audit(`${t.ref}: transport expense of ${show(v - g)} for ${units[i]} units`, `transfer-${t.id}`);
   });
   settleGst(all, made);
   asked.on(`transfer-${all[0].id}`);
@@ -5527,7 +5535,7 @@ const alone = o => !isPlatform(cust(o.c)) ? [] : [...(o.src !== 'file' ? ['It wa
 const CHEAP = 33;   // percent under our price. Platforms sell with discounts below that. Further down the product is more likely wrong than the price
 const nameOf = l => l.p ? prod(l.p).name : l.item;
 /** How far under our price, in percent, when that is more than Settings allow. */
-const below = l => { const off = l.list > 0 && l.pr !== null && l.pr < l.list ? pct(l.list - l.pr, l.list) : 0; return off > S.set.price_deviation_pct ? off : 0; };
+const below = l => { const off = l.list > 0 && l.pr !== null && l.pr < l.list ? pct(l.list - l.pr, l.list) : 0; return l.list > 0 && l.pr !== null && (l.list - l.pr) * 100 > S.set.price_deviation_pct * l.list ? off : 0; };
 const saidYes = o => (handOver(o) || {}).st === 'approved';
 /** The other lines of the same listing on this platform, matched to the same product. */
 const sameListing = (o, l) => T('ol').filter(x => filled(l.code) && low(x.code) === low(l.code) && x.p === l.p && cust(get('orders', x.o).c).ch === cust(o.c).ch);
@@ -5792,7 +5800,7 @@ function totals(i) {
     if (off) [...ls].sort((a, b) => b.amt - a.amt)[0].amt += off;
     goods += off; gst = tax + div((i.fee || 0) * rate, 10000);
   }
-  i.sub = goods + (i.fee || 0); i.gst = gst; i.com = div(goods * i.cpct, 10000); i.cgst = div(i.com * rate, 10000); i.total = i.sub + i.gst - i.com - i.cgst;
+  i.sub = goods + (i.fee || 0); i.gst = gst; i.com = div(goods * i.cpct, 10000); i.cgst = i.com ? Math.max(0, gst - div((i.sub - i.com) * rate, 10000)) : 0; i.total = i.sub + i.gst - i.com - i.cgst;
 }
 function submit(i, note) {
   if (i.st !== 'draft') throw new Rule('invoice.state', 'Only a draft can be submitted.');
@@ -5828,7 +5836,7 @@ function flags(i, a = analyse(i)) {
   for (const l of a.lines) {
     if (l.free) continue;
     const d = l.list > 0 && l.pr < l.list ? pct(l.list - l.pr, l.list) : 0;
-    if (d > S.set.price_deviation_pct) put('price_low', `Price ${d}% below standard`, `${l.sku} at ${price(l.pr)} a unit, standard ${price(l.list)}.`, l.id);
+    if (below(l)) put('price_low', `Price ${d}% below standard`, `${l.sku} at ${price(l.pr)} a unit, standard ${price(l.list)}.`, l.id);
     const net = l.gm_pct === null ? null : Math.round((l.gm_pct - com) * 10) / 10;
     if (l.gm_pct !== null && l.gm_pct < 0) put('selling_at_loss', 'Selling below cost', `${l.sku} costs ${fixed(l.unit, 4)} a unit and sells at ${price(l.pr)}.`, l.id, 'stop');
     else if (net !== null && net < S.set.margin_floor_pct) put('margin_low', `Margin ${net}% is under the ${S.set.margin_floor_pct}% floor`, l.sku + (com > 0 ? ` after the customer's ${com}% commission.` : ''), l.id);
@@ -6237,7 +6245,15 @@ function requestNote(i, kind, sub, why, delivery = false) {
   const rate = noteRate(i), bad = kind === 'bad_debt';
   let gst = bad ? 0 : div(sub * rate, 10000), com = bad || deliv ? 0 : div(sub * (i.cpct || 0), 10000);
   if (kind === 'credit') com = Math.min(com, left.com);
-  let cgst = div(com * rate, 10000);
+  let cgst = com ? gst - div((sub - com) * rate, 10000) : 0;
+  if (kind === 'credit' && !deliv && i.cpct) {
+    const used = T('notes').filter(n => n.i === i.id && n.kind === 'credit' && !n.deliv && ['pending','issued'].includes(n.st));
+    const base = sub + sum(used, n => n.sub);
+    const commission = div(base * i.cpct, 10000);
+    com = Math.min(left.com, Math.max(0, commission - sum(used, n => n.com)));
+    gst = Math.min(left.gst, Math.max(0, div(base * rate, 10000) - sum(used, n => n.gst)));
+    cgst = Math.min(left.cgst, Math.max(0, div(base * rate, 10000) - div((base - commission) * rate, 10000) - sum(used, n => n.cgst)));
+  }
   // The last note takes what is left of everything, so several small ones never leave a cent behind.
   if (kind === 'credit' && sub === left.sub) ({ gst, com, cgst } = left);
   const asked = settled([was && doubt('note.again', was.st === 'pending' ? `${{ credit: 'Credit note', debit: 'Debit note', bad_debt: 'Bad debt' }[kind]} of ${what} already waits for approval, asked for on ${day(was.on)}.` : `${was.no} of ${what} was issued on ${day(was.on)}.`, 'This is another one')]);
@@ -6247,10 +6263,11 @@ function requestNote(i, kind, sub, why, delivery = false) {
   return n;
 }
 function ageing(only) {
-  const rows = {}, row = c => rows[c] = rows[c] || { c: cust(c), b0: 0, b30: 0, b60: 0, b90: 0, total: 0, overdue: 0, oldest: 0, credit: 0 };
+  const rows = {}, row = c => rows[c] = rows[c] || { c: cust(c), b0: 0, b30: 0, b60: 0, b90: 0, b91_120: 0, b120: 0, total: 0, overdue: 0, oldest: 0, credit: 0 };
   for (const i of T('inv').filter(i => i.st === 'issued' && i.bal !== 0 && (!only || i.c === only))) {
     const r = row(i.c), age = days(i.on, S.today);
     r[age <= 30 ? 'b0' : age <= 60 ? 'b30' : age <= 90 ? 'b60' : 'b90'] += i.bal; r.total += i.bal;
+    if (age > 90) r[age <= 120 ? 'b91_120' : 'b120'] += i.bal;
     if (i.due < S.today && i.bal > 0) { r.overdue += i.bal; r.oldest = Math.max(r.oldest, days(i.due, S.today)); }
   }
   for (const x of T('rcpt').filter(r => r.left > 0 && (!only || r.c === only))) { const r = row(x.c); r.credit += x.left; r.total -= x.left; }
@@ -6287,7 +6304,7 @@ function remindersDue() {
   return Object.entries(by).filter(([c]) => !T('prom').some(p => p.c === Number(c) && promise(p) === 'open')).map(([c, all]) => {
     const { inv, credit, total } = lessCredit(Number(c), all);
     if (total <= 0 || !inv.length) return null;
-    const d = days(inv[0].due, S.today), stage = d < 0 ? 'due_soon' : d > S.set.reminder_final_after_days ? 'final' : 'overdue';
+    const d = days(inv[0].due, S.today), stage = d <= 0 ? 'due_soon' : d > S.set.reminder_final_after_days ? 'final' : 'overdue';
     return { c: cust(c), inv, credit, days: d, stage, total, rest: rests(Number(c), stage) };
   }).filter(Boolean);
 }
@@ -6414,7 +6431,7 @@ function entries(from, to) {
     const s = get('ships', c.s), sign = c.kind === 'credit' ? -100 : 100, v = sign * claimSgd(c, c.got, s), whole = sign * claimSgd(c, c.v, s), p = c.party || 'supplier';
     put(`clm|${c.ref}`, c.done, c.ref, 'supplier_credit', `${p === 'supplier' ? get('sup', s.sup).name : `${p[0].toUpperCase()}${p.slice(1)} of ${s.ref}`}: ${c.note}`, [['creditors', v, ''], ...({ damage: [['write_offs', -v, '']], price: [['clearing', -v, '']] }[c.kind] || [['write_offs', whole - v, ''], ['clearing', -whole, '']])], 'tally');
   }
-  for (const b of T('bills').filter(b => !b.est && within(billDate(b)))) { const w = (b.wait || 0) + sum(b.mv || [], x => x.v), old = (b.tb || b.cn) && get('bills', b.tb || b.cn); put(`bill|${b.id}`, billDate(b), b.no || `Bill ${b.id}`, 'cost_bill', b.tb ? `${b.from || 'Freight'}: ${billName(old)} was wrong and is taken back` : b.cn ? `${b.from || 'Freight'}: credit note on ${billName(old)}` : (b.from || (b.per === b.total - b.gst ? 'Storage bill' : b.tr ? `Border haulage ${get('trf', b.tr).ref}` : 'Freight and clearing')) + (b.date && b.date !== billDate(b) ? `, bill of ${day(b.date)}` : ''), [['clearing', b.total - b.gst - b.per - b.dup], ['gst_input', b.gst - w], ['gst_waiting', w], ['period_cost', b.per], ['queries', b.dup], ['creditors', -b.total]].map(l => [l[0], l[1] * 100, '']), 'tally', { 5: taxBase(b.gst - w, b.date || billDate(b)), 7: b.gst - w }); }
+  for (const b of T('bills').filter(b => !b.est && within(billDate(b)))) { const w = (b.wait || 0) + sum(b.mv || [], x => x.v), old = (b.tb || b.cn) && get('bills', b.tb || b.cn); put(`bill|${b.id}`, billDate(b), b.no || `Bill ${b.id}`, 'cost_bill', b.tb ? `${b.from || 'Freight'}: ${billName(old)} was wrong and is taken back` : b.cn ? `${b.from || 'Freight'}: credit note on ${billName(old)}` : (b.from || (b.tr ? `Border haulage ${get('trf', b.tr).ref}` : b.per === b.total - b.gst ? 'Storage bill' : 'Freight and clearing')) + (b.date && b.date !== billDate(b) ? `, bill of ${day(b.date)}` : ''), [['clearing', b.total - b.gst - b.per - b.dup], ['gst_input', b.gst - w], ['gst_waiting', w], ['period_cost', b.per], ['queries', b.dup], ['creditors', -b.total]].map(l => [l[0], l[1] * 100, '']), 'tally', { 5: taxBase(b.gst - w, b.date || billDate(b)), 7: b.gst - w }); }
   // The paper came: what waited is claimed back from that day.
   for (const b of T('bills')) (b.mv || []).forEach((x, n) => { if (within(x.on)) put(`gst|${b.id}|${n}`, x.on, b.no || `Bill ${b.id}`, 'cost_bill', `GST of ${billName(b)}: ${x.v > 0 ? 'its paper is here, it is claimed back' : 'it waits for its paper again'}`, [['gst_input', x.v * 100, ''], ['gst_waiting', -x.v * 100, '']], 'tally', { 5: taxBase(x.v, b.date || billDate(b)), 7: x.v }); });
   return order.map(k => done[k]).map(e => {
@@ -6424,6 +6441,7 @@ function entries(from, to) {
 }
 /** What goes into Tally for the month, in cents. Closing Stock moves by exactly the change of the valuation. */
 function journalOf(list, stockFrom, stockTo, move) {
+  for (const e of list) if (sum(e.lines, l => l[1])) throw new Rule('export.unbalanced', 'Unbalanced document: ' + e.ref);
   const s = {}; list.filter(e => e.by === 'core').forEach(e => e.lines.forEach(([a, v]) => { s[a] = (s[a] || 0) + v; }));
   const seen = toCents(s.clearing || 0), out = Object.fromEntries(Object.entries(s).filter(x => x[0] !== 'clearing').map(([k, v]) => [k, toCents(v)]));
   out.stock = stockTo - stockFrom;
@@ -6945,7 +6963,7 @@ const V = {
   deliveries: ['Proof of delivery: who received the goods of an invoice and when. An issued business invoice that is not here is still on its way. Platforms follow their own parcels', ['dlv'], () => T('dlv').map(x => { const i = inv(x.i); return { invoice: num(i), customer: c(i.c), left_on: i.on, delivered_on: x.on, received_by: x.who, signed_paper: yes(x.paper), remark: x.note, units_not_accepted: sum(C.refusals(x), r => r.q), recorded_by: user(x.by), taken_back: x.void ? x.vwhy : null }; })],
   not_accepted: ['Goods a customer did not accept at delivery', ['dlr'], () => T('dlr').map(x => { const d = get('dlv', x.d), i = inv(d.i); return { invoice: num(i), customer: c(i.c), date: d.on, product: p(line(x.ol).p), units: x.q, not_back_yet: d.void ? 0 : C.stillOut(x), reason: d.note }; })],
   notes: ['Credit notes, debit notes and bad debts', ['notes'], () => T('notes').map(x => ({ note: x.no, kind: x.kind, customer: c(x.c), invoice: num(inv(x.i)), date: x.on, amount: m2(x.sub), gst: m2(x.gst), total: m2(x.total), reason: x.why, status: x.st }))],
-  debtors: ['What each customer owes today. Age counts from the invoice date, overdue from their own terms', ['ar'], () => C.ageing().map(r => ({ customer: r.c.name, pays_in_days: r.c.days, days_0_to_30: m2(r.b0), days_31_to_60: m2(r.b30), days_61_to_90: m2(r.b60), over_90: m2(r.b90), payments_not_matched: m2(r.credit), owes: m2(r.total), overdue: m2(r.overdue), oldest_days_late: r.oldest, credit_limit: m2(r.c.limit) }))],
+  debtors: ['What each customer owes today. Age counts from the invoice date, overdue from their own terms', ['ar'], () => C.ageing().map(r => ({ customer: r.c.name, pays_in_days: r.c.days, days_0_to_30: m2(r.b0), days_31_to_60: m2(r.b30), days_61_to_90: m2(r.b60), over_90: m2(r.b90), days_91_to_120: m2(r.b91_120), over_120: m2(r.b120), payments_not_matched: m2(r.credit), owes: m2(r.total), overdue: m2(r.overdue), oldest_days_late: r.oldest, credit_limit: m2(r.c.limit) }))],
   debtor_entries: ['Every line of the debtor ledger. A minus means the customer owes less', ['ar'], () => T('ar').map(x => ({ customer: c(x.c), date: x.on, kind: x.kind, document: x.ref, amount: m2(x.v) }))],
   payments: ['Money received, and the invoices it paid', ['rcpt', 'ral'], () => T('rcpt').map(x => ({ payment: x.ref, customer: c(x.c), date: x.on, amount: m2(x.v), how: x.how, bank_text: x.bank, bank_or_platform_fee: m2(x.fee || 0), not_matched_yet: m2(x.left), paid: T('ral').filter(a => a.r === x.id).map(a => `${num(inv(a.i))}: ${m2(a.v)}`).join(', ') }))],
   promises: ['Customers who said when they will pay', ['prom'], () => T('prom').map(x => ({ customer: c(x.c), will_pay_on: x.on, amount: m2(x.v), note: x.note, state: C.promise(x) }))],
@@ -6955,7 +6973,7 @@ const V = {
   approvals: ['What an approver decided or still has to decide', ['appr'], () => T('appr').map(x => { const d = { invoice: () => { const i = inv(x.d); return i && `${num(i)}, ${c(i.c)}`; }, note: () => { const n = get('notes', x.d); return `${n.kind} note for ${c(n.c)}`; }, price: () => { const n = get('price', x.d); return `${p(n.p)}, ${c(n.c) || 'list price'}`; } }[x.t]; return { about: C.LABELS[x.a] || x.a, document: d ? d() : `${x.t} ${x.d}`, status: x.st, asked_by: user(x.by), decided_by: user(x.dec), decided_at: x.at, note: x.note || x.reason }; })],
   documents: ['Papers that came in, with every field that was read from them', ['docs'], () => T('docs').map(x => ({ file: x.name, kind: x.kind, arrived: x.at, status: x.st, read_by: x.ai === 'Claude' ? 'simulated, a prepared example' : x.ai || 'fixed layout', belongs_to: x.owner ? x.owner.ref : null, remarks: x.issues.map(i => i.text).join(' '), content: x.x })), {}, 'cost.view'],
   ai_runs: ['Work done by the AI workers', ['runs'], () => T('runs').map(x => ({ at: x.at, worker: x.agent, for: x.what, by: x.by === 'Claude' ? 'simulated' : x.by }))],
-  activity: ['Who changed what in this demo', ['log'], () => T('log').map(x => ({ at: x.at, who: user(x.by), what: x.text }))],
+  activity: ['Who changed what in this demo', ['log'], () => T('log').map(x => ({ at: x.at, who: user(x.by), what: auditWords(x.text) }))],
   journal: ['Both sides of every transaction since go-live', ['moves', 'inv', 'notes', 'rcpt', 'bills'], () => C.entries(C.state.base, '9999-12-31').flatMap(e => e.lines.map(([a, v, x]) => ({ date: e.date, document: e.ref, kind: C.ENTRY_KINDS[e.kind] || e.kind, what: e.text, ledger: C.ACCOUNTS[a][0] + (x ? ` ${x}` : ''), debit: m2(toCents(Math.max(0, v))), credit: m2(toCents(Math.max(0, -v))) }))), {}, 'margin.view'],
 };
 Object.assign(V, {
@@ -6969,6 +6987,13 @@ Object.assign(V, {
 });
 const INTERNAL = { seq: 'number ranges', exp: 'not used' };   // no information about the business
 
+// Hide costs in both the audit screen and the data used for questions and reports.
+function auditWords(text) {
+  if (can('cost.view')) return text;
+  if (/^(Bill |Freight estimate )/.test(text)) return text.split(':')[0];
+  return text.replace(/(border cost|transport expense) of [\d,.]+/gi, '$1')
+    .replace(/^(bill .+|Credit note .+) of SGD [\d,.]+ (taken back with |on bill )/i, '$1 $2');
+}
 const BLIND = ['stock', 'stock_value', 'stock_moves', 'counts', 'transfers', 'transfer_costs'];   // who counts a store does not read its figures
 const mayOpen = v => !V[v][4] || can(V[v][4]);
 function rows(v) {
@@ -7037,7 +7062,7 @@ const TOOLS = [
   { name: 'add_up', description: 'Counts the rows of one view and adds up number fields, in all and by group. Use it for every total, count, ranking or comparison instead of adding yourself.', inputSchema: { type: 'object', properties: { view: { type: 'string', enum: Object.keys(V) }, where: WHERE, sum: LIST('Number fields to add up'), group_by: LIST('Fields to group by') }, required: ['view'] }, run: addUp },
   { name: 'month_report', description: 'The result of one month: sales, cost, margin, stock, debtors, ledgers for Tally, GST return and what still stops the closing.', inputSchema: { type: 'object', properties: { month: { type: 'string', description: 'YYYY-MM' } }, required: ['month'] }, run: monthReport },
 ];
-G.Views = { V, INTERNAL, rows, fields, lookUp, addUp, monthReport, overview, TOOLS };
+G.Views = { auditWords, V, INTERNAL, rows, fields, lookUp, addUp, monthReport, overview, TOOLS };
 })(globalThis);
 </script>
 <script>
@@ -7607,12 +7632,27 @@ function stock(code) {
   return page('Stock', 'Available is what can still be promised: on hand, less held, less anything not in good condition.', H`${blindOf()}<div class="row between toolbar"><nav class="tabs" aria-label="Warehouse"><a href="#stock" ${w ? '' : H`aria-current="page"`}>All</a>${T('wh').map(x => H`<a href="#stock-${x.code}" ${w === x ? H`aria-current="page"` : ''}>${x.name}</a>`)}</nav><div class="tabs">${[['tiles', 'grid', 'Goods'], ['table', 'list', 'Table']].map(([v, i, t]) => H`<button type="button" data-act="view" data-v="${v}" ${(v === 'tiles') === tiles ? H`aria-current="true"` : ''}>${icon(i)}<span>${t}</span></button>`)}</div></div>${tiles ? roll(cards, 'goods', 'Goods') : panel('', table(['Product', ...ws.map(x => [x.code, 1]), ['On hand', 1], ['Held', 1], ['Blocked', 1], ['Available', 1], 'Next best before', ...(cost ? [['Value SGD', 1]] : [])], rows, { foot: cost && H`<tr><td colspan="${ws.length + 6}">Total at first-in, first-out cost</td><td class="num">${show(toCents(total))}</td></tr>` }))}`, H`<a class="btn" href="#inventory">Stock report</a>`);
 }
 const MOVES = { opening: 'Opening balance', receipt: 'Received', transfer_out: 'Transfer out', transfer_in: 'Transfer in', transfer_cost: 'Border cost added', sale: 'Sold', free_issue: 'Given free', sale_reversal: 'Invoice cancelled', customer_return: 'Customer return', status_out: 'Condition changed', status_in: 'Condition changed', disposal: 'Written off', count_adjust: 'Count difference', cost_trueup: 'Freight corrected', cogs_trueup: 'Freight corrected (sold)' };
+// Work back from physical on-hand. Earlier moves may have been compacted into opening stock.
+function balancesByLot(product) {
+  const after = new Map(), left = new Map();
+  const history = T('moves').filter(m => m.p === product && m.lot && seenAt(m.w))
+    .sort((a, b) => b.on.localeCompare(a.on) || b.id - a.id);
+  for (const m of history) {
+    const lot = get('lots', m.lot);
+    if (!lot || lot.w !== m.w) continue;
+    const q = left.has(m.lot) ? left.get(m.lot) : lot.q;
+    after.set(m.id, q);
+    left.set(m.lot, q - m.q);
+  }
+  return after;
+}
 function productPage(id) {
-  const p = prod(id), cost = can('cost.view'), move = can('stock.move'), lots = T('lots').filter(l => l.p === p.id && l.q > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.exp < b.exp ? -1 : 1)), layers = T('layers').filter(l => l.p === p.id && l.left > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id)), mv = some('moves' + p.id, T('moves').filter(m => m.p === p.id && m.on >= C.state.base && seenAt(m.w)).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id), m => H`<tr><td>${day(m.on, false)}</td><td>${MOVES[m.t]}${m.why && H`<br><small>${m.why}</small>`}</td><td>${wh(m.w).code}</td><td class="mono">${m.lot && get('lots', m.lot).b}</td><td class="num">${m.q ? (m.q > 0 ? '+' : '') + num(m.q) : ''}</td>${cost && H`<td class="num">${show(toCents(m.v))}</td>`}<td class="mono">${m.ref}</td></tr>`);
+  const after = balancesByLot(prod(id).id);
+  const p = prod(id), cost = can('cost.view'), move = can('stock.move'), lots = T('lots').filter(l => l.p === p.id && l.q > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.exp < b.exp ? -1 : 1)), layers = T('layers').filter(l => l.p === p.id && l.left > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id)), mv = some('moves' + p.id, T('moves').filter(m => m.p === p.id && m.on >= C.state.base && seenAt(m.w)).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id), m => H`<tr><td>${day(m.on, false)}</td><td>${MOVES[m.t]}${m.why && H`<br><small>${m.why}</small>`}</td><td>${wh(m.w).code}</td><td class="mono">${m.lot && get('lots', m.lot).b}</td><td class="num">${m.q ? (m.q > 0 ? '+' : '') + num(m.q) : ''}</td><td class="num">${after.has(m.id) ? num(after.get(m.id)) : '—'}</td>${cost && H`<td class="num">${show(toCents(m.v))}</td>`}<td class="mono">${m.ref}</td></tr>`);
   const on = sum(lots, l => l.q), held = sum(lots, l => l.h), stuck = sum(lots.filter(l => l.st !== 'good'), l => l.q - l.h), worth = toCents(sum(layers, l => l.left * l.c));
   return page(p.name, `${p.sku}, ${p.ctn} per carton, barcode ${p.barcode}`, H`${blindOf()}<section class="panel show"><span class="plinth">${G.UI.pic(p)}</span><dl class="stats"><div><dt>Available</dt><dd>${num(on - held - stuck)}</dd></div><div><dt>On hand</dt><dd>${num(on)}</dd></div><div><dt>Held for orders</dt><dd>${num(held)}</dd></div>${cost ? H`<div><dt>Value at landed cost, SGD</dt><dd>${show(worth)}</dd></div><div><dt>Average unit cost</dt><dd>${C.fixed(on ? C.div(sum(layers, l => l.left * l.c), on) : 0, 4)}</dd></div>` : ''}</dl></section>${sheets('About this product', [['batches', `Batches ${lots.length}`, H`${panel('Batches on the shelf', H`<p class="soft">Picked in this order: the batch that expires first goes out first.</p>${table(['Where', 'Batch', 'Best before', 'Condition', ['On hand', 1], ['Held', 1], ...(move ? ['Change'] : [])], lots.map(l => H`<tr><td>${wh(l.w).code}</td><td class="mono">${l.b}</td><td>${expiry(l.exp)}</td><td>${chip(l.st)}${C.stopped(l.p, l.b) ? H` <span class="chip bad">Stopped</span>` : l.st === 'good' && l.exp && l.exp < addDays(C.state.today, C.state.set.min_days_to_expiry_for_sale) ? H`<br><small class="look">${l.exp <= C.state.today ? 'Past its date' : 'Too short to sell'}</small>` : ''}</td><td class="num"><b>${num(l.q)}</b><br><small>${Math.floor(l.q / p.ctn)} ctn${l.q % p.ctn ? ` + ${l.q % p.ctn}` : ''}</small></td><td class="num">${num(l.h)}</td>${move && H`<td><details><summary>Mark or write off</summary>${form('status', H`<input name="q" inputmode="numeric" placeholder="Units" value="${C.free(l) || ''}" aria-label="Units" required><select name="to" aria-label="New condition">${options([['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged'], ['expired', 'Expired']].filter(x => x[0] !== l.st), 'damaged')}</select><input name="why" placeholder="Reason" aria-label="Reason" required><div class="row"><button class="btn sm">Change condition</button>${l.st !== 'good' && H`<button class="btn sm stop" name="write" value="1">Ask to write off</button>`}</div>`, { id: l.id, c: 'stack', style: 'min-width:220px' })}${C.stopped(l.p, l.b) ? '' : form('stop', H`<input type="hidden" name="b" value="${l.b}"><b>Recall or complaint</b><input name="why" placeholder="Reason" aria-label="Reason to stop the batch" required><button class="btn sm stop">Stop the whole batch ${l.b}</button>`, { id: p.id, c: 'stack', style: 'min-width:220px;margin-top:14px' })}</details>${l.st !== 'good' && can('inbound.cost') ? ofBatch(l) : ''}</td>`}</tr>`), { empty: 'Nothing on the shelf.' })}`)}${stops(p, move)}`],
 cost && ['layers', 'Cost layers', panel('Cost layers', H`<p class="soft">Valued in this order: the stock that arrived first leaves the books first. That is why the picked batch and the booked cost can differ.</p>${table(['Where', 'Arrived', 'From', ['Units left', 1], ['Unit cost', 1], ['Value SGD', 1], ''], layers.map(l => H`<tr><td>${wh(l.w).code}</td><td>${day(l.on)}</td><td>${l.src[0].toUpperCase() + l.src.slice(1)}</td><td class="num">${num(l.left)}</td><td class="num">${C.fixed(l.c, 4)}</td><td class="num">${show(toCents(l.left * l.c))}</td><td>${l.prov ? H`<span class="chip warn">Estimate</span>` : ''}</td></tr>`))}`)],
-['moves', 'Every movement', panel('Every movement', H`${table(['Date', 'What', 'Where', 'Batch', ['Units', 1], ...(cost ? [['Value SGD', 1]] : []), 'Document'], mv.rows)}${mv.more}`)]])}`);
+['moves', 'Every movement', panel('Every movement', H`${table(['Date', 'What', 'Where', 'Batch', ['Units', 1], ['Lot balance', 1], ...(cost ? [['Value SGD', 1]] : []), 'Document'], mv.rows)}${mv.more}`)]])}`);
 }
 function stops(p, move) {
   const l = T('stops').filter(x => x.p === p.id && !x.lift);
@@ -7630,7 +7670,7 @@ function transfers(route) {
   // Enough for 14 days at the pace of the last 14 days. Arithmetic, not AI.
   const lots = T('lots').filter(l => l.w === a.id && C.free(l) > 0 && (l.st === 'good' || l.st === 'expired') && seenAt(a.id) && seenAt(b.id)).sort((x, y) => x.p - y.p || (x.exp < y.exp ? -1 : 1)).map(l => { need[l.p] = need[l.p] ?? Math.max(0, (sold[l.p] || 0) - (there[l.p] || 0)); const k = prod(l.p).ctn; if (l.st !== 'good' || (l.exp && l.exp <= S.today)) return [l, 0]; const take = Math.min(C.free(l), Math.ceil(need[l.p] / k) * k); need[l.p] = Math.max(0, need[l.p] - take); return [l, take]; });
   const rec = some('trf', T('trf').slice().reverse(), t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}<br><small>${day(t.on, false)}</small></td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.q))}</td><td>${chip(t.st === 'loaded' || t.st === 'withdrawn' ? t.st : t.cost)}</td></tr>`, 12), road = C.onRoad();
-  return page('Transfers', 'Press “Loaded” when the goods go on the truck, and enter what arrived when it is unloaded. Suggestions cover 14 days at the recent pace.', H`${blindOf()}${sheets('Transfers', [road.length && ['road', H`On the road ${road.length}${Mark}`, panel('On the road', table(['Transfer', 'Way', 'Loaded', ['Units', 1]], road.map(t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}</td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td>${day(t.load)}, ${who(t.by)}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.ql))}</td></tr>`)))], ['move', `${a.code} to ${b.code}`, H`${a.country !== b.country && H`<div style="margin-bottom:16px">${flag('warn', "Haulage and permit fees belong to the cost of these goods. Add the haulier's invoice after posting. Import GST you can claim back does not.", 'This crosses the border.')}</div>`}${form('transfer', H`<input type="hidden" name="a" value="${a.id}"><input type="hidden" name="b" value="${b.id}">${panel(`${a.code} to ${b.code}`, H`${table(['Product', 'Batch', 'Best before', [`Free at ${a.code}`, 1], [`At ${b.code}`, 1], ['Sold there, 14 days', 1], ['Move', 1]], lots.map(([l, n]) => H`<tr><td>${prod(l.p).name}<span class="sku">${prod(l.p).sku}</span></td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td><td class="num" data-l="Free at ${a.code}">${num(C.free(l))}</td><td class="num" data-l="At ${b.code}">${num(there[l.p] || 0)}</td><td class="num" data-l="Sold there, 14 days">${num(sold[l.p] || 0)}</td><td class="num" data-l="Move">${may ? units(`ctn.${l.id}`, `q.${l.id}`, prod(l.p).ctn, n, `Move ${prod(l.p).name}`) : n || ''}</td></tr>`), { empty: `${a.code} has nothing free to move.`, c: 'entry' })}${may && lots.length ? H`<div class="row" style="margin-top:16px;align-items:end"><label style="max-width:200px">Day<input type="date" name="on" value="${S.today}" max="${S.today}" required></label><label style="flex:1 1 200px">Note<input name="note"></label><button class="btn go" name="loaded" value="1">Loaded, on the road</button><button class="btn" name="loaded" value="">It is there already</button><small style="flex-basis:100%">Loaded holds the goods until you enter what arrived. What is missing then stays at ${a.code} in quarantine.</small></div>` : ''}`)}`)}`],
+  return page('Transfers', 'Press “Loaded” when the goods go on the truck, and enter what arrived when it is unloaded. Suggestions cover 14 days at the recent pace.', H`${blindOf()}${sheets('Transfers', [road.length && ['road', H`On the road ${road.length}${Mark}`, panel('On the road', table(['Transfer', 'Way', 'Loaded', ['Units', 1]], road.map(t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}</td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td>${day(t.load)}, ${who(t.by)}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.ql))}</td></tr>`)))], ['move', `${a.code} to ${b.code}`, H`${a.country !== b.country && H`<div style="margin-bottom:16px">${flag('warn', "Inter-warehouse haulage is a period expense. Add the haulier's bill after posting and record recoverable GST separately.", 'This crosses the border.')}</div>`}${form('transfer', H`<input type="hidden" name="a" value="${a.id}"><input type="hidden" name="b" value="${b.id}">${panel(`${a.code} to ${b.code}`, H`${table(['Product', 'Batch', 'Best before', [`Free at ${a.code}`, 1], [`At ${b.code}`, 1], ['Sold there, 14 days', 1], ['Move', 1]], lots.map(([l, n]) => H`<tr><td>${prod(l.p).name}<span class="sku">${prod(l.p).sku}</span></td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td><td class="num" data-l="Free at ${a.code}">${num(C.free(l))}</td><td class="num" data-l="At ${b.code}">${num(there[l.p] || 0)}</td><td class="num" data-l="Sold there, 14 days">${num(sold[l.p] || 0)}</td><td class="num" data-l="Move">${may ? units(`ctn.${l.id}`, `q.${l.id}`, prod(l.p).ctn, n, `Move ${prod(l.p).name}`) : n || ''}</td></tr>`), { empty: `${a.code} has nothing free to move.`, c: 'entry' })}${may && lots.length ? H`<div class="row" style="margin-top:16px;align-items:end"><label style="max-width:200px">Day<input type="date" name="on" value="${S.today}" max="${S.today}" required></label><label style="flex:1 1 200px">Note<input name="note"></label><button class="btn go" name="loaded" value="1">Loaded, on the road</button><button class="btn" name="loaded" value="">It is there already</button><small style="flex-basis:100%">Loaded holds the goods until you enter what arrived. What is missing then stays at ${a.code} in quarantine.</small></div>` : ''}`)}`)}`],
 ['recent', 'Recent transfers', panel('Recent transfers', H`${table(['Transfer', 'Route', ['Units', 1], 'Border cost'], rec.rows)}${rec.more}`)]], 'move')}`, ['JB-SH', 'JB-GR', 'SH-GR', 'GR-SH'].map(r => H`<a class="btn sm ${r === (route || 'JB-SH') ? 'go' : ''}" href="#transfers-${r}">${r.replace('-', ' to ')}</a>`));
 }
 /** Which batch is on the carton. Asked only when the line left in more than one, and without a guess. */
@@ -7799,7 +7839,7 @@ function pocketLedger(rows) {
     <summary><span>${r.c.name}${r.oldest ? H`<small>${many(r.oldest, 'day')} late</small>` : ''}</span>
       <span class="num">${show(r.total)}${r.overdue ? H`<small>${show(r.overdue)} overdue</small>` : ''}</span></summary>
     <dl class="kv"><dt>Terms</dt><dd>${many(r.c.days,'day')}</dd>
-      ${[['b0','0 to 30 days'],['b30','31 to 60 days'],['b60','61 to 90 days'],['b90','Over 90 days']].map(([key,label]) => H`<dt>${label}</dt><dd>${show(r[key])}</dd>`)}
+      ${[['b0','0 to 30 days'],['b30','31 to 60 days'],['b60','61 to 90 days'],['b91_120','91 to 120 days'],['b120','Over 120 days']].map(([key,label]) => H`<dt>${label}</dt><dd>${show(r[key])}</dd>`)}
       ${r.credit ? H`<dt>Not matched yet</dt><dd>${show(-r.credit)}</dd>` : ''}
     </dl><small>${C.lastWord(r.c.id)}</small><a class="more" href="#debtor-${r.c.id}">Open account</a>
   </details>`) : H`<p class="empty">Nobody owes anything.</p>`}</div>`;
@@ -7807,7 +7847,7 @@ function pocketLedger(rows) {
 function debtors() {
   const rows = C.ageing(), s = k => sum(rows, r => r[k]), due = C.remindersDue().filter(d => !d.rest).sort((a, b) => b.days - a.days || b.total - a.total), cd = C.controlDiff(), dr = T('rem').filter(r => r.st === 'draft'), may = can('finance.manage'), z = v => v ? show(v) : '', paid = rows.some(r => r.credit);
   return page('Debtors', "Age counts from the invoice date. Overdue counts from each customer's own terms. They are not the same thing.", H`${cd ? H`<div class="msg bad">The debtor control differs from open invoices by SGD ${show(cd)}. Stop and check.</div>` : ''}<div class="figs">${fig(show(s('total')), 'Owed to us, SGD')}${fig(show(s('overdue')), 'Past the agreed date', 'bad')}${fig(show(s('b60') + s('b90')), 'Older than 60 days', 'warn')}</div>
-${panel('Receivables by customer', [pocketLedger(rows), table(['Customer', ['Terms', 1], ['0 to 30 days', 1], ['31 to 60', 1], ['61 to 90', 1], ['Over 90', 1], ...(paid ? [['Not matched yet', 1]] : []), ['Total SGD', 1], ['Overdue SGD', 1], 'Last word'], rows.map(r => H`<tr data-href="debtor-${r.c.id}"><td>${link('debtor-' + r.c.id, r.c.name)}${r.oldest ? H`<br><small>oldest ${many(r.oldest, 'day')} late</small>` : ''}</td><td class="num">${r.c.days}</td>${['b0', 'b30', 'b60', 'b90'].map(k => H`<td class="num">${z(r[k])}</td>`)}${paid ? H`<td class="num">${z(-r.credit)}</td>` : ''}<td class="num"><b>${show(r.total)}</b></td><td class="num">${z(r.overdue)}</td><td><small>${C.lastWord(r.c.id)}</small></td></tr>`), { empty: 'Nobody owes anything.', foot: H`<tr><td>Total</td><td></td>${['b0', 'b30', 'b60', 'b90', ...(paid ? ['credit'] : []), 'total', 'overdue'].map(k => H`<td class="num">${show(k === 'credit' ? -s(k) : s(k))}</td>`)}<td></td></tr>` })], 'ledgerMain')}
+${panel('Receivables by customer', [pocketLedger(rows), table(['Customer', ['Terms', 1], ['0 to 30 days', 1], ['31 to 60', 1], ['61 to 90', 1], ['91 to 120', 1], ['Over 120', 1], ...(paid ? [['Not matched yet', 1]] : []), ['Total SGD', 1], ['Overdue SGD', 1], 'Last word'], rows.map(r => H`<tr data-href="debtor-${r.c.id}"><td>${link('debtor-' + r.c.id, r.c.name)}${r.oldest ? H`<br><small>oldest ${many(r.oldest, 'day')} late</small>` : ''}</td><td class="num">${r.c.days}</td>${['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => H`<td class="num">${z(r[k])}</td>`)}${paid ? H`<td class="num">${z(-r.credit)}</td>` : ''}<td class="num"><b>${show(r.total)}</b></td><td class="num">${z(r.overdue)}</td><td><small>${C.lastWord(r.c.id)}</small></td></tr>`), { empty: 'Nobody owes anything.', foot: H`<tr><td>Total</td><td></td>${['b0', 'b30', 'b60', 'b91_120', 'b120', ...(paid ? ['credit'] : []), 'total', 'overdue'].map(k => H`<td class="num">${show(k === 'credit' ? -s(k) : s(k))}</td>`)}<td></td></tr>` })], 'ledgerMain')}
 <details class="panel followUp" ${due.length ? 'open' : ''}><summary>Remind today · ${due.length} ${due.length ? H`<span>${STAGE[due[0].stage][0]} · ${due[0].c.name} · SGD ${show(due[0].total)}${due[0].days > 0 ? ", " + many(due[0].days, "day") + " late" : ""}</span>` : ''}</summary><p class="soft">Excludes active promises, disputed invoices and customers still within the reminder waiting period.</p>${due.length ? roll(due.map(d => H`<div class="todo"><span class="chip ${STAGE[d.stage][1]}">${STAGE[d.stage][0]}</span><span><strong>${link('debtor-' + d.c.id, d.c.name)}</strong><small>${d.inv.length} ${d.inv.length === 1 ? 'invoice' : 'invoices'}, SGD ${show(d.total)}${d.days > 0 ? `, ${many(d.days, 'day')} late` : ''}${d.credit ? ', their unmatched payment taken off' : ''}</small></span>${may ? H`<div class="row">${btn('remind', 'Draft email', { c: 'sm ai', d: { id: d.c.id, how: 'email' } })}${btn('remind', 'WhatsApp', { c: 'sm', d: { id: d.c.id, how: 'WhatsApp' } })}</div>` : ''}</div>`), '', 'Remind today') : H`<p class="empty">Nobody needs a reminder.</p>`}</details>${dr.length ? panel('Drafts not sent', dr.map(d => H`<div>${link('reminder-' + d.id, cust(d.c).name)} <small>${d.how}</small></div>`)) : ''}`, btn('excel', H`${icon('download')}Excel`, { d: { what: 'debtors' } }));
 }
 function debtorPage(id) {
@@ -7867,7 +7907,7 @@ function rules() {
 }
 function log() {
   // What we pay stays with the people who may see cost.
-  const words = t => can('cost.view') || !/^(Bill |Freight estimate )|border cost/.test(t) ? t : t.replace(/:.*|border cost of [\d,.]+/, m => m[0] === ':' ? '' : 'border cost');
+  const words = G.Views.auditWords;
   const l = some('log', T('log').slice().reverse(), x => H`<li><small>${day(x.at.slice(0, 10), false)}, ${x.at.slice(11)}, ${who(x.by)}</small><br>${x.ref ? link(x.ref, words(x.text)) : words(x.text)}</li>`, 40);
   return page('Audit log', 'Every change, with a name. Nothing is ever edited in place: a mistake is corrected by a second entry.', panel('', T('log').length ? H`${roll(H`<ul class="log">${l.rows}</ul>`, '', 'Audit log')}${l.more}` : H`<p class="empty">You have not changed anything yet.</p>`));
 }
@@ -8203,7 +8243,7 @@ function performance(x) {
 function today() {
   const S = C.state, a = C.ageing(), m = monthOf(S.today), p = S.periods.find(x => x.m === m), money = can('margin.view'), costs = can('cost.view'), over = sum(a, x => x.overdue), owed = sum(a, x => x.total), m1 = month(m).split(' ')[0];
   const f = p && (p.st === 'locked' ? p.snap : C.figures(p)), sold = f ? f.sales + (f.unbilled || 0) : 0, prev = S.periods.filter(x => x.m < m && x.snap).sort((x, y) => x.m < y.m ? 1 : -1)[0], todo = queue(), mine = todo.filter(q => q.mine), others = todo.filter(q => !q.mine);
-  const soon = T('lots').filter(l => l.q > 0 && l.exp).sort((x, y) => x.exp < y.exp ? -1 : 1).filter(l => l.exp <= addDays(S.today, S.set.expiry_watch_days)).slice(0, 5), late = a.filter(x => x.overdue).slice(0, 5), age = [['b0', '0 to 30 days'], ['b30', '31 to 60'], ['b60', '61 to 90'], ['b90', 'Over 90']].map(([key, t]) => [t, sum(a, r => r[key])]), most = Math.max(1, ...age.map(x => x[1]));
+  const soon = T('lots').filter(l => l.q > 0 && l.exp).sort((x, y) => x.exp < y.exp ? -1 : 1).filter(l => l.exp <= addDays(S.today, S.set.expiry_watch_days)).slice(0, 5), late = a.filter(x => x.overdue).slice(0, 5), age = [['b0', '0 to 30 days'], ['b30', '31 to 60'], ['b60', '61 to 90'], ['b91_120', '91 to 120'], ['b120', 'Over 120']].map(([key, t]) => [t, sum(a, r => r[key])]), most = Math.max(1, ...age.map(x => x[1]));
   const value = {}; T('layers').forEach(l => { value[l.w] = (value[l.w] || 0) + l.left * l.c; });
   const whs = T('wh').map((w, n) => ({ w, n, v: toCents(value[w.id] || 0) })), all = sum(whs, x => x.v) || 1, units = sum(T('lots'), l => l.q), long = todo.length > 5, few = mine.length > 2 ? 3 : 5, sign = G.Watch.measures().filter(x => x.mine && ['Red', 'Amber'].includes(x.state));
   const visible = T('lots').filter(l => !C.counting().includes(l.w) && l.q > 0);
@@ -8279,8 +8319,8 @@ const FILES = {
   journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Booked by'], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'Tally file' : 'By hand in Tally'])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
   tally: key => { C.need('margin.view'); return [`Tally-${key}`, C.tallyFiles(C.state.periods.find(x => x.m.startsWith(key)))]; },
   /** What the customer checks against their own books. */
-  statement: id => { const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', 'Over 90 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b90'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
-  debtors: () => { const l = C.ageing(); return [`Debtors-${C.state.today}`, [{ name: 'Debtors', title: `What customers owe on ${day(C.state.today)}`, head: ['Code', 'Customer', 'Terms, days', '0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', 'Over 90 SGD', 'Not matched SGD', 'Total SGD', 'Overdue SGD', 'Oldest, days late', 'Last word'], rows: l.map(r => [r.c.code, r.c.name, r.c.days, ...['b0', 'b30', 'b60', 'b90'].map(x => two(r[x])), two(-r.credit), two(r.total), two(r.overdue), r.oldest, C.lastWord(r.c.id)]), foot: ['Total', '', '', ...['b0', 'b30', 'b60', 'b90'].map(x => two(sum(l, r => r[x]))), two(-sum(l, r => r.credit)), two(sum(l, r => r.total)), two(sum(l, r => r.overdue)), '', ''] }, { name: 'Open invoices', head: ['Invoice', 'Their order', 'Customer', 'Date', 'Due', 'Total SGD', 'Open SGD', 'Disputed'], rows: T('inv').filter(i => i.st === 'issued' && i.bal).map(i => [i.no, C.theirOrder(i), cust(i.c).name, i.on, i.due, two(i.total), two(i.bal), i.disp ? 'yes' : '']) }]]; },
+  statement: id => { const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
+  debtors: () => { const l = C.ageing(); return [`Debtors-${C.state.today}`, [{ name: 'Debtors', title: `What customers owe on ${day(C.state.today)}`, head: ['Code', 'Customer', 'Terms, days', '0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD', 'Overdue SGD', 'Oldest, days late', 'Last word'], rows: l.map(r => [r.c.code, r.c.name, r.c.days, ...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(x => two(r[x])), two(-r.credit), two(r.total), two(r.overdue), r.oldest, C.lastWord(r.c.id)]), foot: ['Total', '', '', ...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(x => two(sum(l, r => r[x]))), two(-sum(l, r => r.credit)), two(sum(l, r => r.total)), two(sum(l, r => r.overdue)), '', ''] }, { name: 'Open invoices', head: ['Invoice', 'Their order', 'Customer', 'Date', 'Due', 'Total SGD', 'Open SGD', 'Disputed'], rows: T('inv').filter(i => i.st === 'issued' && i.bal).map(i => [i.no, C.theirOrder(i), cust(i.c).name, i.on, i.due, two(i.total), two(i.bal), i.disp ? 'yes' : '']) }]]; },
 };
 const need = () => C.need('margin.view');
 
@@ -8414,7 +8454,7 @@ const S = {
     rows: () => [...T('inv').filter(i => ['b2b', 'consolidated'].includes(i.kind) && i.st === 'issued').map(i => ({ ...on(i.on), kind: KINDS[i.kind], number: i.no, their_order: C.theirOrder(i) || null, ...party(i.c, i.out), due_date: i.due, before_gst_sgd: i.sub * 100, gst_sgd: i.gst * 100, commission_sgd: ((i.com || 0) + (i.cgst || 0)) * 100, total_sgd: i.total * 100 })), ...T('notes').filter(n => n.st === 'issued').map(n => { const s = n.kind === 'debit' ? 100 : -100; return { ...on(n.on), kind: KINDS[n.kind], number: n.no, their_order: null, ...party(n.c, (find('inv', n.i) || {}).out), due_date: null, before_gst_sgd: s * n.sub, gst_sgd: s * n.gst, commission_sgd: 0, total_sgd: s * n.total }; })] },
   debtors: { label: 'What customers owe', table: 'Debtors', about: 'Every invoice that is not paid in full, and with a minus the money that is not matched yet. As it stands now.', when: 'now', figs: { overdue_pct: ['percent', 'Overdue %', l => { const s = sum(l, r => r.open_sgd); return s ? 100 * sum(l, r => r.overdue_sgd) / s : null; }], oldest_days: ['days', 'Oldest, days overdue', l => Math.max(0, ...l.map(r => r.days_overdue || 0))] },
     cols: { ...PARTY, number: 'text|Invoice', invoice_date: 'day|Invoice date', due_date: 'day|Due on', age: 'text|Age|From the invoice date', days_overdue: 'days|Days overdue|From the day it was due', disputed: 'flag|In dispute', open_sgd: 'money|Owes us, SGD|Still to pay', overdue_sgd: 'money|Of that overdue, SGD' },
-    rows: () => [...T('inv').filter(i => i.st === 'issued' && i.bal !== 0).map(i => { const a = days(i.on, now()), late = i.due < now() && i.bal > 0; return { ...party(i.c, i.out), number: i.no, invoice_date: i.on, due_date: i.due, age: a <= 30 ? '0 to 30 days' : a <= 60 ? '31 to 60 days' : a <= 90 ? '61 to 90 days' : 'Over 90 days', days_overdue: late ? days(i.due, now()) : 0, disputed: !!i.disp, open_sgd: i.bal * 100, overdue_sgd: late ? i.bal * 100 : 0 }; }), ...T('rcpt').filter(r => r.left > 0).map(r => ({ ...party(r.c), number: r.ref, invoice_date: r.on, due_date: null, age: 'Money not matched', days_overdue: 0, disputed: false, open_sgd: -r.left * 100, overdue_sgd: 0 }))] },
+    rows: () => [...T('inv').filter(i => i.st === 'issued' && i.bal !== 0).map(i => { const a = days(i.on, now()), late = i.due < now() && i.bal > 0; return { ...party(i.c, i.out), number: i.no, invoice_date: i.on, due_date: i.due, age: a <= 30 ? '0 to 30 days' : a <= 60 ? '31 to 60 days' : a <= 90 ? '61 to 90 days' : a <= 120 ? '91 to 120 days' : 'Over 120 days', days_overdue: late ? days(i.due, now()) : 0, disputed: !!i.disp, open_sgd: i.bal * 100, overdue_sgd: late ? i.bal * 100 : 0 }; }), ...T('rcpt').filter(r => r.left > 0).map(r => ({ ...party(r.c), number: r.ref, invoice_date: r.on, due_date: null, age: 'Money not matched', days_overdue: 0, disputed: false, open_sgd: -r.left * 100, overdue_sgd: 0 }))] },
   payments: { label: 'Payments', table: 'Payments', about: 'Money of customers, on the day it came in. Taken back or paid back stands with a minus.', when: 'period', figs: { payments: ['count', 'Payments', l => l.length] },
     cols: { ...DAY, kind: 'text|Kind|Payment, Payment taken back, Paid back to the customer', document: 'text|Receipt', ...PARTY, method: 'text|Paid by', amount_sgd: 'money|Paid, SGD|What the customer owes less through it', platform_fee_sgd: 'money|Kept by the bank or the platform, SGD|Part of the amount' },
     rows: () => T('ar').filter(x => ['receipt', 'receipt_rev', 'refund'].includes(x.kind)).map(x => { const r = T('rcpt').find(y => y.ref === x.ref) || {}; return { ...on(x.on), kind: { receipt: 'Payment', receipt_rev: 'Payment taken back', refund: 'Paid back to the customer' }[x.kind], document: x.ref, ...party(x.c), method: r.how || null, amount_sgd: -x.v * 100, platform_fee_sgd: x.kind === 'receipt' ? (r.fee || 0) * 100 : 0 }; }) },
@@ -9070,7 +9110,7 @@ const A = {
     need('inbound.cost'); if (!C.filled(i.no)) throw new C.Rule('transfer.number', 'Enter the invoice number of this bill.');
     const by = sender(i, n(i.total)); if (by.waits) return { bad: by.waits, wait: 1 };
     const r = C.transferCost([i.id, ...(i.also || [])].map(Number), n(i.total), n(i.gst), i.no, i.date, by.row.name, { imp: C.filled(i.imp) ? n(i.imp) : undefined }), wait = C.sum(r.bills, b => b.wait);
-    return { ok: `Each unit now carries SGD ${C.fixed(r.per, 4)} more.${parts(r) ? ` SGD ${parts(r)}.` : ''}${wait ? ` SGD ${show(wait)} of its GST waits: ${C.whyWaits(r.bills[0])}.` : ''}` };
+    return { ok: `Transport expense SGD ${show(C.sum(r.bills, b => b.per))}. Stock cost is unchanged.${wait ? ` SGD ${show(wait)} of its GST waits: ${C.whyWaits(r.bills[0])}.` : ''}` };
   },
   count(i) { need('stock.count'); const c = C.openCount(Number(i.w), i.on); return { go: `count-${c.id}` }; },
   counted(i) {
