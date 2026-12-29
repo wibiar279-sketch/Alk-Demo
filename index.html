@@ -5051,14 +5051,22 @@ function receiveShipment(id, checked, on) {
     }
     if (q > 2 * l.inv) throw new Rule('receive.too_many', `${sku}: ${num(l.inv)} invoiced, ${num(q)} received. That is more than twice as much. Check the number, or correct the invoice first.`);
     if (q !== l.inv && !filled(i.why)) throw new Rule('variance.reason', `${sku}: ${l.inv} invoiced, ${q} received. Give a reason.`);
-    seen.push([l, { rec: q, b, exp: filled(exp) ? exp : null, why: i.why || null }]);
+    let reasonCode = null;
+    if (q !== l.inv && i.reasonCode) {
+      validateReason('receipt',i.reasonCode,i.why);
+      if ((q>l.inv) !== (i.reasonCode==='IN-OVR')) throw new Rule('receipt.sign','Use IN-OVR only for excess units.');
+      reasonCode = i.reasonCode;
+    }
+    seen.push([l, { reasonCode, rec: q, b, exp: filled(exp) ? exp : null, why: i.why || null }]);
   }
   odd.push(firstPrices(s, seen.filter(([, x]) => x.rec > 0).map(([l]) => l)));
   const asked = settled(odd);
   seen.forEach(([l, x]) => Object.assign(l, { pb: l.b, pexp: l.exp }, x));
   recalculate(s);
   for (const l of ls) {
+    const start = T('moves').length;
     if (l.rec > 0) receiveStock(l.p, s.wh, l.b, l.exp, l.rec, l.lc, on, s.ref, l.id, s.cost !== 'final');
+    if (l.reasonCode) { usedReason(l.reasonCode); T('moves').slice(start).forEach(m=>Object.assign(m,{reasonCode:l.reasonCode,why:l.why})); }
     claimOn(s, l, l.rec - l.inv, l.fx, l.why, on);
   }
   Object.assign(s, { st: 'received', on, rby: S.user });
@@ -5126,11 +5134,13 @@ function carry(t, l, q) {
   const lot = get('lots', l.lot), dest = lotFor(lot.p, t.b, lot.b, lot.exp, lot.st);
   lot.q -= q; dest.q += q;
   const used = consume(lot.p, lot.w, q), v = sum(used, u => u.q * u.c), m = record('transfer_out', lot.p, lot.w, lot.id, -q, -v, t.on, t.ref), came = record('transfer_in', lot.p, t.b, dest.id, q, v, t.on, t.ref);
+  if (t.reasonCode) for (const row of [m,came]) Object.assign(row,{reasonCode:t.reasonCode,why:t.note});
   Object.assign(l, { q, v });
   for (const u of used) { T('cons').push({ m: m.id, l: u.l.id, q: u.q, c: u.c }); T('try').push({ t: t.id, l: addLayer(lot.p, t.b, u.l.on, u.q, u.c, 'transfer', u.l.sl, u.l.prov, u.l.id, came).id, q: u.q }); }
 }
 /** loaded: the goods are only on the truck. They are held where they stood until arrive() says how many came. */
-function transfer(from, to, byLot, on, note, loaded = false) {
+function transfer(from, to, byLot, on, note, loaded = false, reasonCode='') {
+  if (reasonCode) note = validateReason('transfer',reasonCode,note);
   const a = wh(from), b = wh(to), list = Object.entries(byLot).map(([k, v]) => [Number(k), int(v)]).filter(x => x[1] > 0).sort((x, y) => x[0] - y[0]);
   if (a.id === b.id || !list.length) throw new Rule('transfer.empty', 'Pick two different warehouses and at least one quantity.');
   assertOpen(on);
@@ -5142,12 +5152,13 @@ function transfer(from, to, byLot, on, note, loaded = false) {
   }
   const old = list.map(([id, q]) => [get('lots', id), q]).filter(([l]) => l.exp && l.exp <= S.today);
   const asked = settled([sameTransfer(a, b, list, on), old.length && doubt('transfer.past_date', `${old.map(([l, q]) => `${many(q, 'unit')} of ${batchName(l)}, best before ${day(l.exp)}`).join(', ')}: past the date. ${b.code} cannot sell them.`, 'They go there to be destroyed or sent back')]);
-  const x = a.country !== b.country, t = add('trf', { ref: nextNo('TRF', on, 3), a: a.id, b: b.id, on, x: x ? 1 : 0, cost: x && !loaded ? 'missing' : 'none', note: note || null, by: S.user, at: stamp(), st: loaded ? 'loaded' : 'posted', load: loaded ? on : null });
+  const x = a.country !== b.country, t = add('trf', { reasonCode, ref: nextNo('TRF', on, 3), a: a.id, b: b.id, on, x: x ? 1 : 0, cost: x && !loaded ? 'missing' : 'none', note: note || null, by: S.user, at: stamp(), st: loaded ? 'loaded' : 'posted', load: loaded ? on : null });
   for (const [id, q] of list) {
     const lot = get('lots', id), l = { t: t.id, p: lot.p, lot: lot.id, q, v: 0 };
     T('trl').push(l);
     if (loaded) { l.ql = q; lot.h += q; } else carry(t, l, q);
   }
+  usedReason(reasonCode);
   asked.on(`transfer-${t.id}`);
   audit(`${t.ref}: ${sum(list, x => x[1])} units from ${a.code} to ${b.code}${loaded ? ', loaded' : ''}`, `transfer-${t.id}`);
   return t;
@@ -5345,7 +5356,7 @@ function bookOldReturn(r) {
   assertOpen(r.on);
   const c = lastCost(r.p, r.on), lot = lotFor(r.p, r.w, r.b, r.exp, r.cond);
   lot.q += r.q; r.v = r.q * c;
-  addLayer(r.p, r.w, r.on, r.q, c, 'return', null, 0, null, record('customer_return', r.p, r.w, lot.id, r.q, r.v, r.on, r.ref, r.why));
+  addLayer(r.p, r.w, r.on, r.q, c, 'return', null, 0, null, Object.assign(record('customer_return', r.p, r.w, lot.id, r.q, r.v, r.on, r.ref, r.why),{reasonCode:r.reasonCode}));
 }
 function requestDisposal(id, q, why) {
   const lot = get('lots', id);
@@ -5419,6 +5430,8 @@ function submitCount(id, input, found = []) {
     const i = input[l.id] || {}, lot = get('lots', l.lot), n = `${prod(lot.p).sku} batch ${lot.b}`;
     if (!filled(i.qty)) throw new Rule('count.missing', `Enter a counted quantity for ${n}. Zero is a valid count.`);
     l.got = int(i.qty); l.why = i.why || null;
+    l.reasonCode = l.got !== l.book ? i.reasonCode || (l.got>l.book?'CT-FND':'CT-UNK') : null;
+    if (i.reasonCode && l.got!==l.book) { l.why = validateReason('count',i.reasonCode,i.why); usedReason(i.reasonCode); }
   }
   const odd = [];
   for (const f of found.filter(f => filled(f.p) || filled(f.b) || filled(f.qty))) {
@@ -5430,7 +5443,7 @@ function submitCount(id, input, found = []) {
     odd.push(looksLike(Number(f.p), f.b.trim()));
     const lot = lotFor(Number(f.p), c.w, f.b.trim(), f.exp, 'good');
     if (T('cl').some(l => l.c === c.id && l.lot === lot.id)) throw new Rule('count.listed', `Batch ${lot.b} is already on the sheet. Count it there.`);
-    ls.push(add('cl', { c: c.id, lot: lot.id, book: 0, got: int(f.qty), why: f.why }));
+    ls.push(add('cl', { c: c.id, lot: lot.id, book: 0, got: int(f.qty), why: f.why, reasonCode:'CT-FND' }));
   }
   // The approver decides on what the counter saw, also when the delivery is recorded in between.
   settled(odd).on(`count-${c.id}`);
@@ -6053,13 +6066,14 @@ function completePaidCancellation(i,n) {
   if (n.total !== i.total) throw new Rule('cancel.amount','The credit must match the full original invoice.');
   assertOpen(S.today);
   n.on = S.today;
-  const ref = nextNo('RET', S.today, 3);
+  const ref = nextNo('RET', S.today, 3), start = T('moves').length;
   for (const line of invLines(i)) {
     const ol = get('ol', line.ol);
     const back = takeBack(ol, line.q, 'good', 'customer_return', S.today, ref, n.why);
     ol.ret = ol.q; ol.cogs = 0; line.ret = line.q;
-    for (const lot of back.lots) add('rets', {ref, ol:ol.id, lot:lot.lot, q:lot.q, cond:'good', why:n.why, v:lot.v, on:S.today, i:i.id, by:S.user, at:stamp()});
+    for (const lot of back.lots) add('rets', {ref, ol:ol.id, lot:lot.lot, q:lot.q, cond:'good', why:n.why, reasonCode:n.reasonCode, v:lot.v, on:S.today, i:i.id, by:S.user, at:stamp()});
   }
+  if (n.reasonCode) T('moves').slice(start).forEach(m=>m.reasonCode=n.reasonCode);
   n.cancellationReturn = ref;
   ordersOf(i).forEach(o => { o.st = 'cancelled'; });
   audit(`${i.no} cancelled with a full credit and goods returned on ${ref}`, `invoice-${i.id}`);
@@ -6134,7 +6148,7 @@ function decide(id, yes, note) {
   settle(x, yes, note);
   if (x.a === 'stock.dispose') {
     const a = get('adj', d);
-    if (yes) { const lot = get('lots', a.lot); a.v = issue(lot, a.q, 'disposal', S.today, a.ref, a.why); }
+    if (yes) { const lot = get('lots', a.lot); const start = T('moves').length; a.v = issue(lot, a.q, 'disposal', S.today, a.ref, a.why); if (a.reasonCode) T('moves').slice(start).forEach(m=>m.reasonCode=a.reasonCode); }
     a.st = yes ? 'posted' : 'rejected';
   } else if (x.a === 'stock.count') {
     const c = get('counts', d);
@@ -6148,7 +6162,11 @@ function decide(id, yes, note) {
     if (yes) {
       const ls = T('cl').filter(l => l.c === c.id && l.got !== l.book), silent = ls.filter(l => !filled(l.why));
       if (silent.length && !filled(note)) throw new Rule('count.no_reason', `Nobody wrote down why ${batchName(get('lots', silent[0].lot))}${silent.length > 1 ? ` and ${silent.length - 1} more` : ''} ${silent.length > 1 ? 'differ' : 'differs'}. Say in your comment why you agree, or send the count back.`);
-      ls.forEach(l => countAdjust(get('lots', l.lot), l.got - l.book, c.on, c.ref, l.why || note));
+      ls.forEach(l => {
+        const start = T('moves').length;
+        countAdjust(get('lots', l.lot), l.got - l.book, c.on, c.ref, l.why || note);
+        if (l.reasonCode) T('moves').slice(start).forEach(m=>m.reasonCode=l.reasonCode);
+      });
     }
     c.st = yes ? 'posted' : 'open';
   } else if (x.a === 'price.change') get('price', d).st = yes ? 'approved' : 'rejected';
@@ -6168,8 +6186,10 @@ function decide(id, yes, note) {
   } else if (x.a === 'invoice.cancel' && yes) {
     const i = get('inv', d), end = monthEnd(i.on), on = i.kind === 'consolidated' ? i.to : S.today < end ? S.today : end;   // sale, cost and debt leave the same month
     assertCancellable(i);
+    const start = T('moves').length;
     if (i.kind === 'b2b') for (const l of invLines(i)) { const ol = get('ol', l.ol), left = l.q - ol.ret; if (left > 0) takeBack(ol, left, 'good', 'sale_reversal', on, i.no, 'Invoice cancelled'); }
     ordersOf(i).forEach(o => { if (i.kind === 'b2b') o.st = 'cancelled'; else { o.st = 'shipped'; o.inv = null; } });
+    if (x.reasonCode) T('moves').slice(start).forEach(m=>Object.assign(m,{reasonCode:x.reasonCode,why:x.reason}));
     post('reversal', i.c, i.id, on, i.no, -i.total);
     Object.assign(i, { st: 'cancelled', bal: 0 });
   } else if (x.a === 'receipt.reverse' && yes) {
@@ -6299,7 +6319,193 @@ function annotate(id, remark, reference) {
   audit(`Customer entry ${e.id}: ${what}`, `debtor-${e.c}`);
 }
 // Standalone adjustments are carried outside open invoices. Tally records their other side.
-const creditCodes = { 'CN-GDW':'Goodwill', 'CN-OTH':'Other non-taxable credit' };
+// Same groups, prefixes and reserved reasons as the server reason master.
+const reasonGroups = {
+  "receipt": {
+    "name": "Receipt differences",
+    "prefix": "IN",
+    "right": "stock.move",
+    "base": {
+      "IN-SHT": "Fewer than billed",
+      "IN-OVR": "More than billed",
+      "IN-DMG": "Broken or wet when it came",
+      "IN-EXP": "Past its date, or too little time left",
+      "IN-WRG": "Wrong product sent",
+      "IN-OTH": "Something else"
+    },
+    "debit": []
+  },
+  "transfer": {
+    "name": "Transfers",
+    "prefix": "TR",
+    "right": "stock.move",
+    "base": {
+      "TR-WKL": "Weekly transfer",
+      "TR-WKE": "Weekend sales",
+      "TR-LOW": "The other warehouse runs low",
+      "TR-OTH": "Something else"
+    },
+    "debit": []
+  },
+  "return": {
+    "name": "Customer returns",
+    "prefix": "RT",
+    "right": "stock.move",
+    "base": {
+      "RT-DMG": "Damaged on the way to the customer",
+      "RT-QLT": "Complaint about quality",
+      "RT-EXP": "Past its date, or too little time left",
+      "RT-WRG": "We sent the wrong goods",
+      "RT-OVR": "Customer ordered too much",
+      "RT-REF": "Refused at the door, other cause",
+      "RT-UNC": "Parcel not collected",
+      "RT-RCL": "Recall",
+      "RT-OTH": "Something else"
+    },
+    "debit": []
+  },
+  "write_off": {
+    "name": "Write-offs",
+    "prefix": "WO",
+    "right": "stock.move",
+    "base": {
+      "WO-EXP": "Past its date",
+      "WO-DMG": "Damaged in our store",
+      "WO-SPL": "Spoilt by water, pests or heat",
+      "WO-RCL": "Destroyed after a recall",
+      "WO-LST": "Lost by the courier",
+      "WO-TST": "Used for testing or tasting",
+      "WO-OTH": "Something else"
+    },
+    "debit": []
+  },
+  "count": {
+    "name": "Stock counts",
+    "prefix": "CT",
+    "right": "stock.move",
+    "base": {
+      "CT-UNK": "Missing, cause unknown",
+      "CT-FND": "Found, not in the books",
+      "CT-PIC": "Wrong product or batch picked",
+      "CT-PAP": "Paper not entered yet",
+      "CT-ENT": "Typed wrongly before",
+      "CT-THF": "Theft suspected",
+      "CT-OTH": "Something else"
+    },
+    "debit": []
+  },
+  "cancel": {
+    "name": "Cancellations",
+    "prefix": "CX",
+    "right": "stock.move",
+    "base": {
+      "no_stock": "We had no stock",
+      "customer": "The customer took it back",
+      "double": "It was there twice",
+      "typing": "Typed wrongly",
+      "other": "Something else"
+    },
+    "debit": []
+  },
+  "note": {
+    "name": "Credit and debit notes",
+    "prefix": "CN",
+    "right": "finance.manage",
+    "base": {
+      "CN-RET": "Goods came back",
+      "CN-OLD": "Goods back that were sold before go-live",
+      "CN-PRC": "Price was wrong",
+      "CN-QTY": "Quantity was wrong",
+      "CN-PLT": "Report of the platform says another amount",
+      "CN-GDW": "Goodwill",
+      "CN-OTH": "Something else"
+    },
+    "debit": [
+      "CN-PRC",
+      "CN-QTY",
+      "CN-PLT",
+      "CN-OTH"
+    ]
+  },
+  "adjust": {
+    "name": "Customer adjustments",
+    "prefix": "AD",
+    "right": "finance.manage",
+    "base": {
+      "AD-SML": "Small difference, not worth asking for",
+      "AD-ENT": "Entered wrongly before",
+      "AD-SET": "Set off against what we owe them",
+      "AD-OUT": "Invoice made outside the system",
+      "AD-OTH": "Something else"
+    },
+    "debit": [
+      "AD-SML",
+      "AD-ENT",
+      "AD-OUT",
+      "AD-OTH"
+    ]
+  }
+};
+const protectedCodes = ["RT-REF", "CN-RET", "IN-OVR", "no_stock", "double", "typing"];
+const systemCodes = ["CT-UNK", "CT-FND", "WO-LST", "AD-OUT"];
+const isOther = code => code === 'other' || code.endsWith('-OTH');
+function reasonList(kind) {
+  if (!Object.hasOwn(reasonGroups,kind)) throw new Rule('reason.list','Select a reason list.');
+  const group = reasonGroups[kind], changes = S.reasonChanges || {};
+  const base = Object.entries(group.base).map(([code, words]) => ({
+    code, words, kind, builtin:true, debit:group.debit.includes(code), automatic:systemCodes.includes(code),
+    stays:systemCodes.includes(code) || protectedCodes.includes(code) || isOther(code), off:!!changes[code]?.off
+  }));
+  const custom = Object.values(changes).filter(r=>r.kind === kind && r.words);
+  return [...base,...custom].map(r=>({...r})).sort((a,b)=>Number(isOther(a.code))-Number(isOther(b.code)));
+}
+function offerReasons(kind, debit=false) {
+  return Object.fromEntries(reasonList(kind).filter(r=>!r.off && !r.automatic && (!debit || r.debit)).map(r=>[r.code,r.words]));
+}
+function saveReason({kind, code='', operation, words, debit}) {
+  const rows = reasonList(kind), group = reasonGroups[kind];
+  need(group.right);
+  let row = rows.find(r=>r.code===code);
+  if (operation==='add' ? !!code : !row) throw new Rule('reason.gone','Choose a valid reason.');
+  if (operation==='add' || operation==='enable') {
+    if (Object.keys(offerReasons(kind)).length >= 12) throw new Rule('reason.limit','At most 12 active choices. Disable another code first.');
+  }
+  if (operation==='add' || operation==='rename') {
+    if (row && (row.builtin || row.used)) throw new Rule('reason.fixed','Standard codes and used descriptions cannot be changed.');
+    words = String(words || '').trim().replace(/\s+/g,' ');
+    if (Array.from(words).length < 4 || Array.from(words).length > 60 || !/\p{L}{3}/u.test(words) || /^(other[s]?|something else|unknown|none|various|misc(ellaneous)?|reasons?)\W*$/i.test(words))
+      throw new Rule('reason.words','Describe the specific cause in 4–60 characters.');
+    if (rows.some(r=>r.code!==code && low(r.words)===low(words))) throw new Rule('reason.duplicate','This reason already exists. Check inactive codes too.');
+    if (!row) {
+      const next = 1 + rows.filter(r=>!r.builtin).length;
+      if (next>999) throw new Rule('reason.limit','No more code numbers available.');
+      code = group.prefix+'-'+String(next).padStart(3,'0');
+      row = {kind,code,off:false,debit:group.debit.length>0 && (debit===true || debit==='1' || debit==='on')};
+    }
+    row.words = words;
+  } else if (operation==='disable' || operation==='enable') {
+    if (row.stays) throw new Rule('reason.fixed','This code is required.');
+    if (!!row.off === (operation==='disable')) throw new Rule('reason.changed','This code has changed. Reload this list.');
+    row.off = operation==='disable';
+  } else throw new Rule('reason.action','Choose an action.');
+  (S.reasonChanges ||= {})[code] = row.builtin ? {off:row.off} : {...row};
+  audit('Reason '+operation+' · '+code+' · '+row.words,'master-reasons-'+kind);
+  return code;
+}
+function validateReason(kind,code,note,debit=false) {
+  const options = offerReasons(kind,debit);
+  if (!Object.hasOwn(options,code)) throw new Rule('reason.choose','Select an active reason code for this transaction.');
+  if (isOther(code) && !filled(note)) throw new Rule('reason.detail','Explain what happened for Something else.');
+  return filled(note) ? String(note).trim() : options[code];
+}
+function usedReason(code) {
+  if (S.reasonChanges?.[code]?.words) S.reasonChanges[code].used = true;
+}
+function standaloneCredits() {
+  // Non-taxable goodwill uses a narrower set than an invoice credit.
+  return Object.fromEntries(Object.entries(offerReasons('note')).filter(([k])=>['CN-GDW','CN-OTH'].includes(k) || /^CN-\d+$/.test(k)));
+}
+
 const waitingCorrection = r => pending('adjust.issue',r.c)?.receiptId === r.id;
 const creditAvailable = r => !r.rev && !r.of && !r.short && r.left > 0 &&
   !['receipt.reverse','receipt.refund','receipt.fee'].some(a => pending(a,r.id)) && !waitingCorrection(r);
@@ -6321,12 +6527,12 @@ function proposeCorrection(c, receiptId, v, reason) {
 function proposeCredit(c, v, code, why) {
   need('finance.manage');
   c = cust(c).id;
-  if (!Number.isSafeInteger(v) || v <= 0 || !Object.hasOwn(creditCodes,code) || code === 'CN-OTH' && !filled(why))
+  if (!Number.isSafeInteger(v) || v <= 0 || !Object.hasOwn(standaloneCredits(),code) || code === 'CN-OTH' && !filled(why))
     throw new Rule('credit.reason','Enter an amount and a reason code. Explain any other credit.');
   if (pending('adjust.issue',c)) throw new Rule('credit.pending','A credit for this customer already awaits approval.');
   assertOpen(S.today);
-  const x = ask('adjust.issue','customer',c,[],why || creditCodes[code]);
-  Object.assign(x,{v,code});
+  const x = ask('adjust.issue','customer',c,[],why || standaloneCredits()[code]);
+  Object.assign(x,{v,code}); usedReason(code);
   audit(`Requested ${code} on ${cust(c).name} for SGD ${show(v)}`, `debtor-${c}`);
   return x;
 }
@@ -6362,7 +6568,7 @@ function applyCredit(c, creditId, on, by, remark) {
   annotate(e.id,`Credit applied on ${on} to ${invoices.map(i=>i.no).join(', ')}. ${remark}`);
   return r;
 }
-const adjustmentCodes = {'AD-SML':'Small difference', 'AD-ENT':'Data entry error', 'AD-SET':'Set off against what we owe', 'AD-OUT':'External invoice', 'AD-OTH':'Other'};
+
 function adjustment(customer, on, signed, offset, reason, reference, remark, external, reasonCode = '') {
   need('finance.manage');
   const c = cust(customer).id;
@@ -6373,11 +6579,12 @@ function adjustment(customer, on, signed, offset, reason, reference, remark, ext
     if (on !== S.base) throw new Rule('ledger.opening', 'An opening balance belongs on the go-live date.');
     if (T('ar').some(e => e.c === c && (e.on < S.base || e.kind === 'opening' || e.offset === 'opening'))) throw new Rule('ledger.opening', 'This customer already has a ledger before go-live or an opening balance.');
   }
-  if (reasonCode && (!Object.hasOwn(adjustmentCodes, reasonCode) || (reasonCode === 'AD-SET' && signed > 0))) throw new Rule('ledger.reason', 'Select a valid reason. A set-off must be a credit.');
+  if (reasonCode && (!Object.hasOwn(offerReasons('adjust',signed>0), reasonCode) || (reasonCode === 'AD-SET' && signed > 0))) throw new Rule('ledger.reason', 'Select a valid reason. This code may require a credit.');
   if (offset !== 'opening' && !filled(reference)) throw new Rule('ledger.reference', 'Use a unique reference for this adjustment.');
   if (filled(reference) && T('ar').some(e => e.c === c && e.kind === 'adjustment' && bankKey(e.reference) === bankKey(reference))) throw new Rule('ledger.duplicate', 'This adjustment reference already exists for this customer.');
   assertOpen(on);
   const e = post('adjustment', c, null, on, nextNo('ADJ', on), signed);
+  usedReason(reasonCode);
   Object.assign(e, { offset, reasonCode, reason: offset === 'opening' ? 'Opening balance' : reason, reference: reference || '', external: external || '' });
   if (filled(remark)) annotate(e.id, remark);
   audit(`${e.ref} ${e.reason} for ${cust(c).name}`, `debtor-${c}`);
@@ -6910,7 +7117,7 @@ function moveTo(d) {
   return out;
 }
 
-G.Core = { Rule, below, creditCodes, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, adjustmentCodes, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
+G.Core = { Rule, below, reasonGroups, reasonList, saveReason, offerReasons, validateReason, usedReason, get creditCodes() { return standaloneCredits(); }, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, get adjustmentCodes() { return offerReasons('adjust'); }, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   saveReport, assertLast, deliveryLeft, prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, handInIt, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment, amendShipment, cancelShipment, noFreight, live,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, stillHere, setAside, maybeAlong, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, updateHead, removeLine, lineBlocker, holdUntil, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, deliveryOf, stillThere, refusals, stillOut, onTheWay, withoutPaper, refusedOut, unproven, recordDelivery, addPaper, takeDeliveryBack, decide,
   requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
@@ -7938,7 +8145,7 @@ function shipmentPage(id) {
   const blind = draft && may && ls.length > 1 ? ls[s.id % ls.length].id : null, books = H`${draft ? '' : G.UI.books(s.ref, s.no, ...C.billsOf(s).map(b => b.no).filter(Boolean))}`, said = H`${answered(`shipment-${s.id}`)}`;
   return page(s.ref, `${get('sup', s.sup).name}, invoice ${s.no} of ${day(s.date)}`, H`${ck.length && live ? panel('Do the papers agree?', ck.map(c => flag(c.level, c.text))) : ''}
 ${open.map(l => { const sg = picks(l.item); return H`<section class="panel ai"><h2>Which product is “${l.item}”?</h2><p>Asked once. After that this supplier's name is matched automatically.</p>${may && H`<div class="row">${sg.map((m, n) => btn('mapShip', m.name, { c: n ? '' : 'ai', d: { id: l.id, p: m.p } }))}${form('mapShip', H`<select name="p" aria-label="Another product" style="width:auto;margin:0" required>${options(products(), '', 'Another product')}</select><button class="btn">Save match</button>`, { id: l.id, c: 'row' })}</div>${sg.map(m => H`<small>${m.name}: ${m.why.replace(/\.$/, '')}. </small>`)}${askMatch(l.item)}`}</section>`; })}
-${sheets('Parts of this shipment', [['goods', 'Goods', H`${form('receive', H`<section class="panel"><h2>${draft ? 'Check the goods at the door' : 'What arrived'}</h2>${draft && H`<p class="soft">What you see on the carton counts, not what the paper says. Look at every line: press “As on the paper”, or type what is different. A different quantity needs a reason and opens a claim. Goods past their date stay outside: enter 0 and “Past its date” as the reason.</p>`}${table(['Product', ['Invoiced', 1], ['Packed', 1], ['Received', 1], 'Batch', 'Best before', ...(cost ? [['Product cost', 1], ['+ Freight', 1], ['= Landed', 1]] : [])], ls.map(l => H`<tr class="${draft && (!l.exp || (l.pk !== null && l.pk !== l.inv)) ? 'flagged' : ''}"><td>${l.p ? prod(l.p).name : l.item}<span class="sku">${l.p ? prod(l.p).sku : 'not matched'}</span>${!draft || !may ? '' : l.id === blind ? H`<small class="look">Count this one. Its number is shown after you received it.</small>` : H`<button type="button" class="btn sm" style="margin-top:6px" data-paper="l.${l.id}." data-qty="${l.pk ?? l.inv}" data-b="${l.b || ''}" data-exp="${l.exp || ''}">As on the paper</button>`}</td><td class="num" data-l="Invoiced">${l.id !== blind && qty({ uom: l.uom, uq: l.uq, q: l.inv })}</td><td class="num ${l.pk === null ? 'none' : ''}" data-l="Packed">${l.id !== blind && l.pk !== null && num(l.pk)}</td>${draft && may ? H`<td class="num" data-l="Received"><input name="l.${l.id}.qty" inputmode="numeric" value="" data-count aria-label="Received" style="min-width:0;width:80px!important"></td><td data-l="Batch"><input name="l.${l.id}.b" value="${l.b || ''}" aria-label="Batch"></td><td class="wide" data-l="Best before"><input type="date" name="l.${l.id}.exp" value="${l.exp || ''}" aria-label="Best before">${!l.exp && H`<small>Not on the packing list. Read it from the carton.</small>`}<input name="l.${l.id}.why" placeholder="Reason if quantity differs" aria-label="Reason" style="margin-top:6px"></td>` : H`<td class="num" data-l="Received">${l.rec !== null && num(l.rec)}${l.why && H`<br><small>${l.why}</small>`}</td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td>`}${cost && H`<td class="num" data-l="Product cost">${C.fixed(l.pc, 4)}<br><small>${s.cur} ${price(l.up)}${l.uom === 'carton' ? ' / ctn' : ''}${l.ffx !== undefined && l.ffx !== null && l.ffx !== l.fx ? H`<br>final invoice ${price(l.ffx)} a unit` : ''}</small></td><td class="num" data-l="+ Freight">${C.fixed(l.fc, 4)}</td><td class="num" data-l="= Landed"><b>${C.fixed(l.lc, 4)}</b></td>`}</tr>`), { c: 'entry' })}
+${sheets('Parts of this shipment', [['goods', 'Goods', H`${form('receive', H`<section class="panel"><h2>${draft ? 'Check the goods at the door' : 'What arrived'}</h2>${draft && H`<p class="soft">What you see on the carton counts, not what the paper says. Look at every line: press “As on the paper”, or type what is different. A different quantity needs a reason and opens a claim. Goods past their date stay outside: enter 0 and “Past its date” as the reason.</p>`}${table(['Product', ['Invoiced', 1], ['Packed', 1], ['Received', 1], 'Batch', 'Best before', ...(cost ? [['Product cost', 1], ['+ Freight', 1], ['= Landed', 1]] : [])], ls.map(l => H`<tr class="${draft && (!l.exp || (l.pk !== null && l.pk !== l.inv)) ? 'flagged' : ''}"><td>${l.p ? prod(l.p).name : l.item}<span class="sku">${l.p ? prod(l.p).sku : 'not matched'}</span>${!draft || !may ? '' : l.id === blind ? H`<small class="look">Count this one. Its number is shown after you received it.</small>` : H`<button type="button" class="btn sm" style="margin-top:6px" data-paper="l.${l.id}." data-qty="${l.pk ?? l.inv}" data-b="${l.b || ''}" data-exp="${l.exp || ''}">As on the paper</button>`}</td><td class="num" data-l="Invoiced">${l.id !== blind && qty({ uom: l.uom, uq: l.uq, q: l.inv })}</td><td class="num ${l.pk === null ? 'none' : ''}" data-l="Packed">${l.id !== blind && l.pk !== null && num(l.pk)}</td>${draft && may ? H`<td class="num" data-l="Received"><input name="l.${l.id}.qty" inputmode="numeric" value="" data-count aria-label="Received" style="min-width:0;width:80px!important"></td><td data-l="Batch"><input name="l.${l.id}.b" value="${l.b || ''}" aria-label="Batch"></td><td class="wide" data-l="Best before"><input type="date" name="l.${l.id}.exp" value="${l.exp || ''}" aria-label="Best before">${!l.exp && H`<small>Not on the packing list. Read it from the carton.</small>`}${reasonChoice("receipt","l."+l.id+".reasonCode",false)}<input name="l.${l.id}.why" placeholder="Remark if quantity differs" aria-label="Reason" style="margin-top:6px"></td>` : H`<td class="num" data-l="Received">${l.rec !== null && num(l.rec)}${l.why && H`<br><small>${l.why}</small>`}</td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td>`}${cost && H`<td class="num" data-l="Product cost">${C.fixed(l.pc, 4)}<br><small>${s.cur} ${price(l.up)}${l.uom === 'carton' ? ' / ctn' : ''}${l.ffx !== undefined && l.ffx !== null && l.ffx !== l.fx ? H`<br>final invoice ${price(l.ffx)} a unit` : ''}</small></td><td class="num" data-l="+ Freight">${C.fixed(l.fc, 4)}</td><td class="num" data-l="= Landed"><b>${C.fixed(l.lc, 4)}</b></td>`}</tr>`), { c: 'entry' })}
 ${draft && may && H`<div class="row" style="margin-top:16px;align-items:end"><label style="max-width:200px">Received on<input type="date" name="on" value="${C.state.today}" max="${C.state.today}" required></label><button class="btn go" ${stop ? 'disabled' : 'data-counted'}>Receive into ${wh(s.wh).code}</button><small ${stop ? '' : 'data-lines'}>${stop}</small></div>`}</section>`, { id: s.id })}
 ${gratis && refusal('shipment.free', s.id)}${gratis && may && H`<section class="panel"><h2>Free goods without a paper</h2>${C.pending('shipment.free', s.id) ? H`<p style="margin:0"><span class="chip warn">Waiting for approval</span> An approver is asked about them. Keep them apart until then: they are in no stock yet.</p>` : H`<p class="soft">A line here has the price 0 or next to nothing, and no paper of the supplier says so. An approver has to know of them before they come into stock. If the price is only missing, correct the shipment below.</p>${form('askFree', H`<input name="why" maxlength="200" placeholder="Why they cost nothing, and who sent them" aria-label="Why they cost nothing, and who sent them" style="flex:1 1 260px;margin:0" required><button class="btn">Ask an approver</button>`, { id: s.id, c: 'row' })}`}</section>`}
 ${draft && may && H`<section class="panel"><details><summary>Correct or cancel this shipment</summary>${form('amend', H`<div class="fields">${field('Invoice no.', 'no', s.no, { req: 1 })}${field('Invoice date', 'date', s.date, { type: 'date', req: 1, max: C.state.today })}${select('Currency', 'cur', CURRENCIES.map(c => [c, c]), s.cur)}${select('Arrives at', 'wh', T('wh').map(w => [w.id, `${w.code} ${w.name}`]), s.wh)}${field('Freight and rounding on the invoice', 'extra', C.fixed(s.extra || 0, 2), { dec: 1 })}${field('Bill of lading', 'bl', s.bl || '')}</div>${ls.map(l => H`<div class="fields" style="align-items:end;border-top:1px solid var(--line2);margin-top:12px;padding-top:12px"><div><b>${l.p ? prod(l.p).name : l.item}</b><span class="sku">${l.item}</span></div>${l.p ? select('Product', `l.${l.id}.p`, products(), l.p) : ''}${field(l.uom === 'carton' ? 'Cartons' : 'Units', `l.${l.id}.uq`, l.uq, { int: 1 })}${l.uom === 'carton' ? field('Units per carton', `l.${l.id}.pack`, l.pack || '', { int: 1 }) : ''}${field(`Price, ${s.cur}${l.uom === 'carton' ? ' / ctn' : ''}`, `l.${l.id}.up`, price(l.up), { dec: 1 })}${tick(`l.${l.id}.drop`, 'Take this line off', { style: 'padding-bottom:12px' })}</div>`)}<button class="btn" style="margin-top:14px">Save the correction</button>`, { id: s.id })}${form('cancelShip', H`<input name="why" placeholder="Why it is cancelled: entered twice, never sent" aria-label="Why it is cancelled" style="flex:1 1 260px;margin:0" required><button class="btn stop">Cancel this shipment</button>`, { id: s.id, c: 'row', style: 'margin-top:18px' })}</details></section>`}${s.st === 'received' && may && s.on >= C.state.base ? panel('', C.pending('shipment.back', s.id) ? H`<p><span class="chip warn">Waiting for approval</span> An approver is asked to take this receipt back. Leave the goods where they are until then.</p>` : H`<details><summary>Received by mistake?</summary><p class="soft">As long as nothing of it has moved, was sold or is held. An approver decides, then the goods wait at the door again.</p>${form('receiptBack', H`<input name="why" placeholder="What was wrong with this receipt" aria-label="What was wrong with this receipt" style="flex:1 1 220px;margin:0" required><button class="btn sm stop">Take the receipt back</button>`, { id: s.id, c: 'row' })}</details>`) : ''}`],
@@ -7984,7 +8191,7 @@ function productPage(id) {
   const after = balancesByLot(prod(id).id);
   const p = prod(id), cost = can('cost.view'), move = can('stock.move'), lots = T('lots').filter(l => l.p === p.id && l.q > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.exp < b.exp ? -1 : 1)), layers = T('layers').filter(l => l.p === p.id && l.left > 0 && seenAt(l.w)).sort((a, b) => a.w - b.w || (a.on < b.on ? -1 : a.on > b.on ? 1 : a.id - b.id)), mv = some('moves' + p.id, T('moves').filter(m => m.p === p.id && m.on >= C.state.base && seenAt(m.w)).sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : b.id - a.id), m => H`<tr><td>${day(m.on, false)}</td><td>${MOVES[m.t]}${m.why && H`<br><small>${m.why}</small>`}</td><td>${wh(m.w).code}</td><td class="mono">${batchLink(m.lot && get('lots', m.lot).b)}</td><td class="num">${m.q ? (m.q > 0 ? '+' : '') + num(m.q) : ''}</td><td class="num">${after.has(m.id) ? num(after.get(m.id)) : '—'}</td>${cost && H`<td class="num">${show(toCents(m.v))}</td>`}<td class="mono">${m.ref}</td></tr>`);
   const on = sum(lots, l => l.q), held = sum(lots, l => l.h), stuck = sum(lots.filter(l => l.st !== 'good'), l => l.q - l.h), worth = toCents(sum(layers, l => l.left * l.c));
-  return page(p.name, `${p.sku}, ${p.ctn} per carton, barcode ${p.barcode}`, H`${blindOf()}<section class="panel show"><span class="plinth">${G.UI.pic(p)}</span><dl class="stats"><div><dt>Available</dt><dd>${num(on - held - stuck)}</dd></div><div><dt>On hand</dt><dd>${num(on)}</dd></div><div><dt>Held for orders</dt><dd>${num(held)}</dd></div>${cost ? H`<div><dt>Value at landed cost, SGD</dt><dd>${show(worth)}</dd></div><div><dt>Average unit cost</dt><dd>${C.fixed(on ? C.div(sum(layers, l => l.left * l.c), on) : 0, 4)}</dd></div>` : ''}</dl></section>${sheets('About this product', [['batches', `Batches ${lots.length}`, H`${panel('Batches on the shelf', H`<p class="soft">Picked in this order: the batch that expires first goes out first.</p>${table(['Where', 'Batch', 'Best before', 'Condition', ['On hand', 1], ['Held', 1], ...(move ? ['Change'] : [])], lots.map(l => H`<tr><td>${wh(l.w).code}</td><td class="mono">${batchLink(l.b)}</td><td>${expiry(l.exp)}</td><td>${chip(l.st)}${C.stopped(l.p, l.b) ? H` <span class="chip bad">Stopped</span>` : l.st === 'good' && l.exp && l.exp < addDays(C.state.today, C.state.set.min_days_to_expiry_for_sale) ? H`<br><small class="look">${l.exp <= C.state.today ? 'Past its date' : 'Too short to sell'}</small>` : ''}</td><td class="num"><b>${num(l.q)}</b><br><small>${Math.floor(l.q / p.ctn)} ctn${l.q % p.ctn ? ` + ${l.q % p.ctn}` : ''}</small></td><td class="num">${num(l.h)}</td>${move && H`<td><details><summary>Mark or write off</summary>${form('status', H`<input name="q" inputmode="numeric" placeholder="Units" value="${C.free(l) || ''}" aria-label="Units" required><select name="to" aria-label="New condition">${options([['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged'], ['expired', 'Expired']].filter(x => x[0] !== l.st), 'damaged')}</select><input name="why" placeholder="Reason" aria-label="Reason" required><div class="row"><button class="btn sm">Change condition</button>${l.st !== 'good' && H`<button class="btn sm stop" name="write" value="1">Ask to write off</button>`}</div>`, { id: l.id, c: 'stack', style: 'min-width:220px' })}${C.stopped(l.p, l.b) ? '' : form('stop', H`<input type="hidden" name="b" value="${l.b}"><b>Recall or complaint</b><input name="why" placeholder="Reason" aria-label="Reason to stop the batch" required><button class="btn sm stop">Stop the whole batch ${l.b}</button>`, { id: p.id, c: 'stack', style: 'min-width:220px;margin-top:14px' })}</details>${l.st !== 'good' && can('inbound.cost') ? ofBatch(l) : ''}</td>`}</tr>`), { empty: 'Nothing on the shelf.' })}`)}${stops(p, move)}`],
+  return page(p.name, `${p.sku}, ${p.ctn} per carton, barcode ${p.barcode}`, H`${blindOf()}<section class="panel show"><span class="plinth">${G.UI.pic(p)}</span><dl class="stats"><div><dt>Available</dt><dd>${num(on - held - stuck)}</dd></div><div><dt>On hand</dt><dd>${num(on)}</dd></div><div><dt>Held for orders</dt><dd>${num(held)}</dd></div>${cost ? H`<div><dt>Value at landed cost, SGD</dt><dd>${show(worth)}</dd></div><div><dt>Average unit cost</dt><dd>${C.fixed(on ? C.div(sum(layers, l => l.left * l.c), on) : 0, 4)}</dd></div>` : ''}</dl></section>${sheets('About this product', [['batches', `Batches ${lots.length}`, H`${panel('Batches on the shelf', H`<p class="soft">Picked in this order: the batch that expires first goes out first.</p>${table(['Where', 'Batch', 'Best before', 'Condition', ['On hand', 1], ['Held', 1], ...(move ? ['Change'] : [])], lots.map(l => H`<tr><td>${wh(l.w).code}</td><td class="mono">${batchLink(l.b)}</td><td>${expiry(l.exp)}</td><td>${chip(l.st)}${C.stopped(l.p, l.b) ? H` <span class="chip bad">Stopped</span>` : l.st === 'good' && l.exp && l.exp < addDays(C.state.today, C.state.set.min_days_to_expiry_for_sale) ? H`<br><small class="look">${l.exp <= C.state.today ? 'Past its date' : 'Too short to sell'}</small>` : ''}</td><td class="num"><b>${num(l.q)}</b><br><small>${Math.floor(l.q / p.ctn)} ctn${l.q % p.ctn ? ` + ${l.q % p.ctn}` : ''}</small></td><td class="num">${num(l.h)}</td>${move && H`<td><details><summary>Mark or write off</summary>${form('status', H`${reasonChoice('write_off','reasonCode',false)}<input name="q" inputmode="numeric" placeholder="Units" value="${C.free(l) || ''}" aria-label="Units" required><select name="to" aria-label="New condition">${options([['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged'], ['expired', 'Expired']].filter(x => x[0] !== l.st), 'damaged')}</select><input name="why" placeholder="Reason" aria-label="Reason" required><div class="row"><button class="btn sm">Change condition</button>${l.st !== 'good' && H`<button class="btn sm stop" name="write" value="1">Ask to write off</button>`}</div>`, { id: l.id, c: 'stack', style: 'min-width:220px' })}${C.stopped(l.p, l.b) ? '' : form('stop', H`<input type="hidden" name="b" value="${l.b}"><b>Recall or complaint</b><input name="why" placeholder="Reason" aria-label="Reason to stop the batch" required><button class="btn sm stop">Stop the whole batch ${l.b}</button>`, { id: p.id, c: 'stack', style: 'min-width:220px;margin-top:14px' })}</details>${l.st !== 'good' && can('inbound.cost') ? ofBatch(l) : ''}</td>`}</tr>`), { empty: 'Nothing on the shelf.' })}`)}${stops(p, move)}`],
 cost && ['layers', 'Cost layers', panel('Cost layers', H`<p class="soft">Valued in this order: the stock that arrived first leaves the books first. That is why the picked batch and the booked cost can differ.</p>${table(['Where', 'Arrived', 'From', ['Units left', 1], ['Unit cost', 1], ['Value SGD', 1], ''], layers.map(l => H`<tr><td>${wh(l.w).code}</td><td>${day(l.on)}</td><td>${l.src[0].toUpperCase() + l.src.slice(1)}</td><td class="num">${num(l.left)}</td><td class="num">${C.fixed(l.c, 4)}</td><td class="num">${show(toCents(l.left * l.c))}</td><td>${l.prov ? H`<span class="chip warn">Estimate</span>` : ''}</td></tr>`))}`)],
 ['moves', 'Every movement', panel('Every movement', H`${table(['Date', 'What', 'Where', 'Batch', ['Units', 1], ['Lot balance', 1], ...(cost ? [['Value SGD', 1]] : []), 'Document'], mv.rows)}${mv.more}`)]])}`);
 }
@@ -8013,7 +8220,7 @@ function transfers(route) {
   // Enough for 14 days at the pace of the last 14 days. Arithmetic, not AI.
   const lots = T('lots').filter(l => l.w === a.id && C.free(l) > 0 && (l.st === 'good' || l.st === 'expired') && seenAt(a.id) && seenAt(b.id)).sort((x, y) => x.p - y.p || (x.exp < y.exp ? -1 : 1)).map(l => { need[l.p] = need[l.p] ?? Math.max(0, (sold[l.p] || 0) - (there[l.p] || 0)); const k = prod(l.p).ctn; if (l.st !== 'good' || (l.exp && l.exp <= S.today)) return [l, 0]; const take = Math.min(C.free(l), Math.ceil(need[l.p] / k) * k); need[l.p] = Math.max(0, need[l.p] - take); return [l, take]; });
   const rec = some('trf', T('trf').slice().reverse(), t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}<br><small>${day(t.on, false)}</small></td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.q))}</td><td>${chip(t.st === 'loaded' || t.st === 'withdrawn' ? t.st : t.cost)}</td></tr>`, 12), road = C.onRoad();
-  return page('Transfers', 'Press “Loaded” when the goods go on the truck, and enter what arrived when it is unloaded. Suggestions cover 14 days at the recent pace.', H`${blindOf()}${sheets('Transfers', [road.length && ['road', H`On the road ${road.length}${Mark}`, panel('On the road', table(['Transfer', 'Way', 'Loaded', ['Units', 1]], road.map(t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}</td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td>${day(t.load)}, ${who(t.by)}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.ql))}</td></tr>`)))], ['move', `${a.code} to ${b.code}`, H`${a.country !== b.country && H`<div style="margin-bottom:16px">${flag('warn', "Inter-warehouse haulage is a period expense. Add the haulier's bill after posting and record recoverable GST separately.", 'This crosses the border.')}</div>`}${form('transfer', H`<input type="hidden" name="a" value="${a.id}"><input type="hidden" name="b" value="${b.id}">${panel(`${a.code} to ${b.code}`, H`${table(['Product', 'Batch', 'Best before', [`Free at ${a.code}`, 1], [`At ${b.code}`, 1], ['Sold there, 14 days', 1], ['Move', 1]], lots.map(([l, n]) => H`<tr><td>${prod(l.p).name}<span class="sku">${prod(l.p).sku}</span></td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td><td class="num" data-l="Free at ${a.code}">${num(C.free(l))}</td><td class="num" data-l="At ${b.code}">${num(there[l.p] || 0)}</td><td class="num" data-l="Sold there, 14 days">${num(sold[l.p] || 0)}</td><td class="num" data-l="Move">${may ? units(`ctn.${l.id}`, `q.${l.id}`, prod(l.p).ctn, n, `Move ${prod(l.p).name}`) : n || ''}</td></tr>`), { empty: `${a.code} has nothing free to move.`, c: 'entry' })}${may && lots.length ? H`<div class="row" style="margin-top:16px;align-items:end"><label style="max-width:200px">Day<input type="date" name="on" value="${S.today}" max="${S.today}" required></label><label style="flex:1 1 200px">Note<input name="note"></label><button class="btn go" name="loaded" value="1">Loaded, on the road</button><button class="btn" name="loaded" value="">It is there already</button><small style="flex-basis:100%">Loaded holds the goods until you enter what arrived. What is missing then stays at ${a.code} in quarantine.</small></div>` : ''}`)}`)}`],
+  return page('Transfers', 'Press “Loaded” when the goods go on the truck, and enter what arrived when it is unloaded. Suggestions cover 14 days at the recent pace.', H`${blindOf()}${sheets('Transfers', [road.length && ['road', H`On the road ${road.length}${Mark}`, panel('On the road', table(['Transfer', 'Way', 'Loaded', ['Units', 1]], road.map(t => H`<tr data-href="transfer-${t.id}"><td>${link('transfer-' + t.id, t.ref)}</td><td>${wh(t.a).code} to ${wh(t.b).code}</td><td>${day(t.load)}, ${who(t.by)}</td><td class="num">${num(sum(T('trl').filter(l => l.t === t.id), l => l.ql))}</td></tr>`)))], ['move', `${a.code} to ${b.code}`, H`${a.country !== b.country && H`<div style="margin-bottom:16px">${flag('warn', "Inter-warehouse haulage is a period expense. Add the haulier's bill after posting and record recoverable GST separately.", 'This crosses the border.')}</div>`}${form('transfer', H`${reasonChoice('transfer','reasonCode',true)}<input type="hidden" name="a" value="${a.id}"><input type="hidden" name="b" value="${b.id}">${panel(`${a.code} to ${b.code}`, H`${table(['Product', 'Batch', 'Best before', [`Free at ${a.code}`, 1], [`At ${b.code}`, 1], ['Sold there, 14 days', 1], ['Move', 1]], lots.map(([l, n]) => H`<tr><td>${prod(l.p).name}<span class="sku">${prod(l.p).sku}</span></td><td class="mono" data-l="Batch">${l.b}</td><td data-l="Best before">${expiry(l.exp)}</td><td class="num" data-l="Free at ${a.code}">${num(C.free(l))}</td><td class="num" data-l="At ${b.code}">${num(there[l.p] || 0)}</td><td class="num" data-l="Sold there, 14 days">${num(sold[l.p] || 0)}</td><td class="num" data-l="Move">${may ? units(`ctn.${l.id}`, `q.${l.id}`, prod(l.p).ctn, n, `Move ${prod(l.p).name}`) : n || ''}</td></tr>`), { empty: `${a.code} has nothing free to move.`, c: 'entry' })}${may && lots.length ? H`<div class="row" style="margin-top:16px;align-items:end"><label style="max-width:200px">Day<input type="date" name="on" value="${S.today}" max="${S.today}" required></label><label style="flex:1 1 200px">Note<input name="note"></label><button class="btn go" name="loaded" value="1">Loaded, on the road</button><button class="btn" name="loaded" value="">It is there already</button><small style="flex-basis:100%">Loaded holds the goods until you enter what arrived. What is missing then stays at ${a.code} in quarantine.</small></div>` : ''}`)}`)}`],
 ['recent', 'Recent transfers', panel('Recent transfers', H`${table(['Transfer', 'Route', ['Units', 1], 'Border cost'], rec.rows)}${rec.more}`)]], 'move')}`, ['JB-SH', 'JB-GR', 'SH-GR', 'GR-SH'].map(r => H`<a class="btn sm ${r === (route || 'JB-SH') ? 'go' : ''}" href="#transfers-${r}">${r.replace('-', ' to ')}</a>`));
 }
 /** Which batch is on the carton. Asked only when the line left in more than one, and without a guess. */
@@ -8034,7 +8241,7 @@ function countPage(id) {
   const now = blind ? C.stillHere(c.w, c.on) : null, hereOf = l => (blind ? now[l.lot] : l.here) || [], show3 = blind || ls.some(l => l.here), sold = [...new Set(ls.flatMap(l => hereOf(l).map(x => x.i)))], bills = sold.length, late = sold.filter(i => get('inv', i).on < addDays(c.on, -14)).length;
   const firsts = !blind && ls.some(l => l.first !== undefined && l.first !== null && l.first !== l.got);
   const aside = l => { const x = hereOf(l); return H`<td class="num here ${x.length ? 'wide' : 'none'}" data-l="${x.length ? 'Invoiced, still here' : ''}">${x.length ? H`<b>${num(sum(x, y => y.q))}</b>${x.slice(0, 4).map(y => { const i = get('inv', y.i); return H`<br><small>${link('delivery-' + i.id, i.no)}, ${cust(i.c).name}, ${day(i.on, false)}${x.length > 1 && `: ${num(y.q)}`}</small>`; })}${x.length > 4 && H`<br><small>and ${x.length - 4} more</small>`}` : ''}</td>`; };
-  return page(c.ref, `${wh(c.w).name}, as of ${day(c.on)}${wh(c.w).pl ? '. Type in the statement the 3PL sent.' : ''}`, ls.length ? form('counted', H`${panel('', H`${blind && flag('info', 'The book quantity is shown only after the count is finished, so nobody copies it. Your first number is kept, also when you change it later.', 'Count first, compare later')}${c.st === 'submitted' && T('appr').some(x => x.a === 'stock.count' && x.d === c.id && x.st === 'pending') ? flag('warn', c.keep ? 'Whoever moves the goods does not agree to his own count.' : '', 'Waits for an approver') : ''}${blind && bills ? flag('warn', H`${bills === 1 ? '1 invoice is' : `${bills} invoices are`} approved, and nobody confirmed a delivery by that evening. The goods are sold and out of the books, but may still ${pl ? 'stand on the statement of the 3PL' : 'stand on your shelf'}. Do not count them. Goods held for an order without an invoice do count. If a truck has already taken them, ${link('deliveries', 'record the delivery')} and they leave this sheet.${late ? H` <b>${late === bills ? (late === 1 ? 'It is' : 'They are') : `${late} of them ${late === 1 ? 'is' : 'are'}`} more than 14 days old.</b>Most likely only the record is missing. Have the order desk record ${late === 1 ? 'it' : 'them'} before you count, or this column says too much.` : ''}`, pl ? 'Take these goods off the statement first' : 'Set these goods aside first') : ''}${open && H`<div class="row" style="margin:12px 0">${btn('fillCount', 'Count for me', { c: 'sm' })}<small>Only in this demo: somebody walks the shelves and finds everything. Then change one line to see what a difference does.</small></div>`}${table(['Product and batch', ...(show3 ? [['Invoiced, still here', 1]] : []), ...(blind ? [] : [['Book', 1]]), ['Counted', 1], ...(firsts ? [['First number', 1]] : []), 'Reason if different'], ls.map(l => { const x = get('lots', l.lot); return H`<tr class="${!blind && l.got !== null && l.got !== l.book ? 'flagged' : ''}"><td>${prod(x.p).name}${x.st !== 'good' && H` <span class="chip warn">${x.st}</span>`}<span class="sku">${x.b}</span><small>best before ${expiry(x.exp)}</small></td>${show3 && aside(l)}${!blind && H`<td class="num" data-l="Book">${num(l.book)}</td>`}${open ? H`<td class="num" data-l="Counted">${units(`l.${l.id}.ctn`, `l.${l.id}.qty`, prod(x.p).ctn, 0, 'Counted', l.got !== null ? H`placeholder="${l.got}"` : '')}</td><td data-l="Reason if different"><input name="l.${l.id}.why" value="${l.why || ''}" aria-label="Reason"></td>` : H`<td class="num" data-l="Counted">${l.got !== null && num(l.got)}</td>${firsts && H`<td class="num ${l.first === l.got ? 'none' : ''}" data-l="First number">${l.first !== null && l.first !== l.got ? num(l.first) : ''}</td>`}<td data-l="Reason">${l.why}${C.maybeAlong(l) && H`<br><small class="look">${many(l.got - l.book, 'unit')} more than the books, and ${num(C.setAside(l))} sold ${C.setAside(l) === 1 ? 'one was' : 'ones were'} still here. Counted along?</small>`}</td>`}</tr>`; }), { c: 'entry' })}`)}${open && panel('On the shelf, but not on the sheet', H`<p class="soft">A batch the books do not know. Goods from the column "Invoiced, still here" do not belong here. It comes in at the last known cost once the count is approved.</p>${table(['Product', 'Batch', 'Best before', ['Counted', 1], 'Reason'], [0, 1].map(k => H`<tr><td data-l="Product"><select name="f.${k}.p" aria-label="Product">${options(products(), '', '')}</select></td><td data-l="Batch"><input name="f.${k}.b" aria-label="Batch"></td><td data-l="Best before"><input type="date" name="f.${k}.exp" aria-label="Best before"></td><td class="num" data-l="Counted"><input name="f.${k}.qty" inputmode="numeric" aria-label="Counted"></td><td data-l="Reason"><input name="f.${k}.why" aria-label="Reason"></td></tr>`), { c: 'entry' })}<button class="btn go" style="margin-top:16px">Finish the count</button>`)}`, { id: c.id }) : panel('', H`<p class="empty">Posted. The lines of older counts are not part of the playground.</p>`), chip(c.st));
+  return page(c.ref, `${wh(c.w).name}, as of ${day(c.on)}${wh(c.w).pl ? '. Type in the statement the 3PL sent.' : ''}`, ls.length ? form('counted', H`${panel('', H`${blind && flag('info', 'The book quantity is shown only after the count is finished, so nobody copies it. Your first number is kept, also when you change it later.', 'Count first, compare later')}${c.st === 'submitted' && T('appr').some(x => x.a === 'stock.count' && x.d === c.id && x.st === 'pending') ? flag('warn', c.keep ? 'Whoever moves the goods does not agree to his own count.' : '', 'Waits for an approver') : ''}${blind && bills ? flag('warn', H`${bills === 1 ? '1 invoice is' : `${bills} invoices are`} approved, and nobody confirmed a delivery by that evening. The goods are sold and out of the books, but may still ${pl ? 'stand on the statement of the 3PL' : 'stand on your shelf'}. Do not count them. Goods held for an order without an invoice do count. If a truck has already taken them, ${link('deliveries', 'record the delivery')} and they leave this sheet.${late ? H` <b>${late === bills ? (late === 1 ? 'It is' : 'They are') : `${late} of them ${late === 1 ? 'is' : 'are'}`} more than 14 days old.</b>Most likely only the record is missing. Have the order desk record ${late === 1 ? 'it' : 'them'} before you count, or this column says too much.` : ''}`, pl ? 'Take these goods off the statement first' : 'Set these goods aside first') : ''}${open && H`<div class="row" style="margin:12px 0">${btn('fillCount', 'Count for me', { c: 'sm' })}<small>Only in this demo: somebody walks the shelves and finds everything. Then change one line to see what a difference does.</small></div>`}${table(['Product and batch', ...(show3 ? [['Invoiced, still here', 1]] : []), ...(blind ? [] : [['Book', 1]]), ['Counted', 1], ...(firsts ? [['First number', 1]] : []), 'Reason if different'], ls.map(l => { const x = get('lots', l.lot); return H`<tr class="${!blind && l.got !== null && l.got !== l.book ? 'flagged' : ''}"><td>${prod(x.p).name}${x.st !== 'good' && H` <span class="chip warn">${x.st}</span>`}<span class="sku">${x.b}</span><small>best before ${expiry(x.exp)}</small></td>${show3 && aside(l)}${!blind && H`<td class="num" data-l="Book">${num(l.book)}</td>`}${open ? H`<td class="num" data-l="Counted">${units(`l.${l.id}.ctn`, `l.${l.id}.qty`, prod(x.p).ctn, 0, 'Counted', l.got !== null ? H`placeholder="${l.got}"` : '')}</td><td data-l="Reason if different">${reasonChoice("count","l."+l.id+".reasonCode",false,l.reasonCode)}<input name="l.${l.id}.why" value="${l.why || ''}" aria-label="Reason"></td>` : H`<td class="num" data-l="Counted">${l.got !== null && num(l.got)}</td>${firsts && H`<td class="num ${l.first === l.got ? 'none' : ''}" data-l="First number">${l.first !== null && l.first !== l.got ? num(l.first) : ''}</td>`}<td data-l="Reason">${l.why}${C.maybeAlong(l) && H`<br><small class="look">${many(l.got - l.book, 'unit')} more than the books, and ${num(C.setAside(l))} sold ${C.setAside(l) === 1 ? 'one was' : 'ones were'} still here. Counted along?</small>`}</td>`}</tr>`; }), { c: 'entry' })}`)}${open && panel('On the shelf, but not on the sheet', H`<p class="soft">A batch the books do not know. Goods from the column "Invoiced, still here" do not belong here. It comes in at the last known cost once the count is approved.</p>${table(['Product', 'Batch', 'Best before', ['Counted', 1], 'Reason'], [0, 1].map(k => H`<tr><td data-l="Product"><select name="f.${k}.p" aria-label="Product">${options(products(), '', '')}</select></td><td data-l="Batch"><input name="f.${k}.b" aria-label="Batch"></td><td data-l="Best before"><input type="date" name="f.${k}.exp" aria-label="Best before"></td><td class="num" data-l="Counted"><input name="f.${k}.qty" inputmode="numeric" aria-label="Counted"></td><td data-l="Reason"><input name="f.${k}.why" aria-label="Reason"></td></tr>`), { c: 'entry' })}<button class="btn go" style="margin-top:16px">Finish the count</button>`)}`, { id: c.id }) : panel('', H`<p class="empty">Posted. The lines of older counts are not part of the playground.</p>`), chip(c.st));
 }
 
 // ---- orders ------------------------------------------------------------------------------------------------------------
@@ -8058,12 +8265,12 @@ function orderPage(id) {
     const a = av(l), low = !l.free && !!C.below(l), sg = rev && may && !l.p && !mk ? picks(l.item) : [];
     return H`<div class="oline">${rev && may ? form('line', H`<div class="fields ofields"><label>${l.item}${l.code && H` <span class="mono">${l.code}</span>`}${l.ref && H` <small>order ${l.ref}</small>`}<select name="p">${options(products(), l.p, 'Choose the product')}</select></label>${mk ? '' : select('Ordered in', 'uom', [['unit', 'units'], ['carton', 'cartons']], l.uom)}${field('Quantity', 'uq', l.uq, { int: 1 })}${mk || l.uom === 'carton' ? field(mk ? 'Our units in one' : 'Units per carton', 'pack', l.pack || '', { int: 1 }) : ''}${field(`Price SGD${l.uom === 'carton' ? (mk ? ' / listing' : ' / ctn') : ''}`, 'up', l.up === null ? '' : price(l.up), { dec: 1 })}${field('Must last until', 'min', l.min || '', { type: 'date' })}${tick('free', 'Free', { on: l.free, style: 'padding-bottom:12px' })}<button class="btn">Save</button></div>`, { id: l.id }) : H`<div class="row between"><div><b>${l.p ? prod(l.p).name : l.item}</b><span class="sku">${l.p && prod(l.p).sku}${l.ref && ` · order ${l.ref}`}</span></div><div class="num">${num(l.uq)}${l.uom === 'carton' ? (mk ? ` of ${num(l.pack || 0)}` : ' ctn') : ''} × ${price(l.up)} = <b>${show(C.lineAmount(l))}</b></div></div>`}
 <div class="row" style="margin-top:8px">${!l.p && H`<span class="chip warn">Not matched</span>`}${sg.map(m => btn('mapLine', `It is ${m.name}`, { c: 'sm ai', d: { id: l.id, p: m.p } }))}${sg.length ? H`<small>${sg[0].why}</small>` : ''}${rev && may && !l.p && !mk ? askMatch(l.item) : ''}${l.how === 'barcode' ? H`<span class="chip">Found by its barcode, code ${l.code} is remembered</span>` : ''}${l.free ? H`<span class="chip">Free goods, needs its own approval</span>` : l.src ? H`<span class="chip">${src[l.src]}</span>` : ''}${C.filled(l.asked) && !l.free && l.up !== null && Math.abs(l.asked - l.up) >= 50 ? H`<span class="chip warn">Their form says ${price(l.asked)}, our price counts</span>` : ''}${low && H`<span class="chip warn">Below the expected price · Standard is ${price(l.list)} a unit</span>`}${l.p && rev ? H`<span class="chip ${a.fit >= l.q ? 'good' : 'bad'}">${num(l.q)} needed, ${num(a.fit)} free at ${wh(o.w).code}</span>${a.min && H`<span class="chip ${a.any > a.fit ? 'warn' : ''}">Must last until ${day(a.min)}${a.any > a.fit ? `, ${num(a.any - a.fit)} on the shelf expire sooner` : ''}</span>`}` : ''}${T('res').filter(r => r.ol === l.id && ['active', 'consumed'].includes(r.st)).map(r => { const x = get('lots', r.lot); return H`<span class="chip act">${r.q} from batch ${x.b}, best before ${day(x.exp)}</span>`; })}${l.ret ? H`<span class="chip warn">${l.ret} returned</span>` : ''}${rev && may && ls.length > 1 ? btn('dropLine', 'Remove this line', { c: 'sm quiet', d: { id: l.id } }) : ''}</div>
-${['shipped', 'invoiced'].includes(o.st) && can('stock.move') && l.ret < l.q ? H`<details><summary>Goods came back</summary>${form('return', H`${batchField(l)}${field('Units', 'q', '', { int: 1, req: 1 })}${select('Condition', 'cond', [['good', 'Good, back on the shelf'], ['quarantine', 'Not sure, quarantine'], ['damaged', 'Damaged']])}${field('Came back on', 'on', C.state.today, { type: 'date', max: C.state.today })}${field('Reason', 'why', '', { req: 1 })}${o.st === 'invoiced' && !l.free && get('inv', o.inv)?.kind === 'b2b' ? H`<label class="tick"><input type="checkbox" name="credit" value="1"> Simulate approved return credit for today</label>` : ''}<button class="btn">Take back</button>`, { id: l.id, c: 'fields', style: 'align-items:end' })}</details>` : ''}</div>`;
+${['shipped', 'invoiced'].includes(o.st) && can('stock.move') && l.ret < l.q ? H`<details><summary>Goods came back</summary>${form('return', H`${reasonChoice('return','reasonCode',true)}${batchField(l)}${field('Units', 'q', '', { int: 1, req: 1 })}${select('Condition', 'cond', [['good', 'Good, back on the shelf'], ['quarantine', 'Not sure, quarantine'], ['damaged', 'Damaged']])}${field('Came back on', 'on', C.state.today, { type: 'date', max: C.state.today })}${field('Reason', 'why', '', { req: 1 })}${o.st === 'invoiced' && !l.free && get('inv', o.inv)?.kind === 'b2b' ? H`<label class="tick"><input type="checkbox" name="credit" value="1"> Simulate approved return credit for today</label>` : ''}<button class="btn">Take back</button>`, { id: l.id, c: 'fields', style: 'align-items:end' })}</details>` : ''}</div>`;
   };
   return page(`${c.name} ${o.po}`, `${o.ref}, ${day(o.on)}, ships from ${wh(o.w).code}${o.to ? ` to ${o.to}` : o.out ? ' to ' + get('outlet', o.out).name : ''}${o.del ? ', delivery ' + day(o.del, false) : ''}`, H`${o.st !== 'cancelled' && H`<ol class="path" style="margin-bottom:18px">${Object.values(steps).map((v, n) => H`<li class="${n < pos ? 'done' : n === pos ? 'on' : ''}">${v}</li>`)}</ol>`}${o.lapsed && rev ? H`<div style="margin-bottom:16px">${flag('warn', 'Nobody asked for approval in time, so the goods went back on the shelf. Hold them again if the customer still wants them.', `The stock hold ended by itself on ${day(o.lapsed)}`)}</div>` : ''}${i && i.back && i.st === 'draft' ? H`<div style="margin-bottom:16px">${flag('warn', i.back, 'Sent back by the approver')}</div>` : ''}${over ? H`<div style="margin-bottom:16px">${flag('warn', `${c.name} owes SGD ${show(owes)}, this order adds SGD ${show(worth)} before GST, the limit is SGD ${show(c.limit)}. The approver sees the same. Better ask for a payment first.`, 'Over the credit limit')}</div>` : ''}${C.calledOffOrders().includes(o) ? H`<div style="margin-bottom:16px">${flag('warn', `${C.calledOff(o).text} Ask them. Then cancel the order, or say why it goes on when the program asks.`, 'The customer called this order off')}</div>` : ''}${['review', 'reserved'].includes(o.st) && C.platformNews(o) ? H`<div style="margin-bottom:16px">${flag('warn', `${C.platformNews(o).text} From the file ${o.news.file}. ${rev ? 'Correct the order before you hold the stock.' : 'Press “Change the order” and put it right.'}`, 'The platform says something else now')}</div>` : ''}${o.note ? H`<div style="margin-bottom:16px">${flag('info', o.note, 'For the packer and the driver')}</div>` : ''}${mk && ['review', 'reserved'].includes(o.st) && C.alone(o).length ? H`<div style="margin-bottom:16px">${flag((C.handOver(o) || {}).st === 'approved' ? 'ok' : 'warn', C.alone(o).map(x => H`<div>${x}</div>`), { approved: 'A second person has agreed', pending: 'Waits for an approver before it leaves' }[(C.handOver(o) || {}).st] || 'An approver looks at it before it leaves')}</div>` : ''}${C.heldSince(o) ? H`<div style="margin-bottom:16px">${flag('warn', H`Its stock is held since ${day(C.heldSince(o), false)} and nobody has said whether the courier took it. The goods stay held until you do. When it has left, enter the day it left.${may ? H`<div class="row" style="margin-top:10px">${btn('stillHere', 'It is still here', { c: 'sm', d: { id: o.id } })}</div>` : ''}`, 'Did this parcel leave?')}</div>` : ''}
 ${panel('Lines', H`${ls.map(line)}${mk && may && ['shipped', 'invoiced'].includes(o.st) && ls.some(l => l.ret < l.q) ? H`<details><summary>Lost by the courier</summary>${form('lost', H`${select('Goods', 'id', ls.filter(l => l.ret < l.q).map(l => [l.id, `${prod(l.p).name}, ${l.q - l.ret} left`]))}${field('Units', 'q', '', { int: 1, req: 1 })}${field('Lost on', 'on', C.state.today, { type: 'date', min: o.sent, max: C.state.today, req: 1 })}${field('What the platform wrote', 'why', '', { req: 1 })}<button class="btn">Ask an approver</button>`, { c: 'fields', style: 'align-items:end' })}</details>` : ''}${T('lost').filter(x => ls.some(l => l.id === x.ol)).map(x => H`<p style="margin:8px 0 0"><b>${x.ref}</b> ${x.q} × ${prod(get('ol', x.ol).p).name}, lost on ${day(x.on, false)}, SGD ${show(x.v)}: ${{ asked: 'waits for an approver', refused: 'refused by the approver', open: 'claim open, the platform has not paid yet' }[x.st]}.</p>`)}${rev && may ? H`<details><summary>Add a line</summary>${form('addLine', H`${select('Product', 'p', products())}${select('Ordered in', 'uom', [['unit', 'units'], ['carton', 'cartons']])}${field('Quantity', 'qty', '', { int: 1, req: 1 })}${field('Price, optional', 'price', '', { dec: 1 })}${tick('free', 'Free', { style: 'padding-bottom:12px' })}<button class="btn">Add</button>`, { id: o.id, c: 'fields', style: 'align-items:end' })}</details>` : ''}${!mk && rev && may ? form('fee', H`${field('Delivery fee SGD', 'fee', o.fee ? C.fixed(o.fee, 2) : '', { dec: 1 })}<button class="btn">Save fee</button>`, { id: o.id, c: 'row', style: 'align-items:end;margin-top:12px;max-width:360px' }) : o.fee ? H`<p class="soft" style="margin-top:12px">Delivery fee SGD ${show(o.fee)}</p>` : ''}${answered(`order-${o.id}`)}${c.incl ? H`<p class="soft" style="margin-top:12px">This platform shows prices with GST. Type them as you see them there: they are kept here without GST.</p>` : ''}`)}
 ${rev && may ? H`<section class="panel"><details><summary>Change the warehouse, shop, date or reference</summary>${form('head', H`<div class="fields" style="align-items:end">${select('Ships from', 'w', T('wh').filter(w => !mk || w.mk || w.id === o.w).map(w => [w.id, `${w.code} ${w.name}`]), o.w)}${T('outlet').some(x => x.cust === c.id) ? select('Deliver to', 'out', T('outlet').filter(x => x.cust === c.id).map(x => [x.id, `${x.code} ${x.name}`]), o.out, { blank: "Customer's own address" }) : ''}${field('PO or reference', 'po', o.po, { req: 1 })}${field('Delivery date', 'del', o.del || '', { type: 'date' })}</div>${mk ? '' : elsewhere(o.to)}${driver(o.note)}<p class="soft">Wrong customer? Cancel the order${d ? ', then open the original and use it again' : ' and type it again'}: with another customer the prices change too.</p><button class="btn">Save</button>`, { id: o.id })}</details></section>` : ''}
-${may && ['review', 'reserved'].includes(o.st) ? panel('', H`${bl.length ? H`<div style="margin-bottom:14px">${flag('warn', bl.map(b => H`<div>${b}</div>`), 'Before stock can be held')}</div>` : ''}<div class="row">${rev ? H`${btn('hold', mk ? 'Hold stock' : 'Hold stock and ask for approval', { c: 'go', off: bl.length, d: { id: o.id } })}${ls.some(l => C.lineBlocker(l) || av(l).fit < l.q) && ls.some(l => !C.lineBlocker(l) && av(l).fit > 0) ? btn('splitOrder', 'Send what is there, keep the rest for later', { d: { id: o.id } }) : ''}` : H`${mk ? form('ship', H`${LEFT()}<button class="btn go">Handed over to the courier</button>`, { id: o.id, c: 'row' }) : i && i.st === 'draft' ? btn('submit', 'Ask for approval', { c: 'go', d: { id: i.id } }) : ''}${btn('back', 'Change the order', { d: { id: o.id } })}`}<details class="push"><summary>Cancel this order</summary>${form('cancelOrder', H`<input name="why" placeholder="Reason" aria-label="Reason" style="width:220px;margin:0" required><button class="btn stop">Cancel order</button>`, { id: o.id, c: 'row' })}</details></div>`) : ''}`, H`${chip(o.st)}${d && H`<a class="btn sm" href="#document-${d.id}">Original</a>`}${i && H`<a class="btn sm" href="#invoice-${i.id}">${label(i)}</a>`}${!mk && o.st === 'invoiced' ? H`<a class="btn sm ${!pod && can('delivery.record') ? 'go' : ''}" href="#delivery-${i.id}">${pod ? 'Proof of delivery' : can('delivery.record') ? 'Record the delivery' : 'Delivery'}</a>` : ''}`);
+${may && ['review', 'reserved'].includes(o.st) ? panel('', H`${bl.length ? H`<div style="margin-bottom:14px">${flag('warn', bl.map(b => H`<div>${b}</div>`), 'Before stock can be held')}</div>` : ''}<div class="row">${rev ? H`${btn('hold', mk ? 'Hold stock' : 'Hold stock and ask for approval', { c: 'go', off: bl.length, d: { id: o.id } })}${ls.some(l => C.lineBlocker(l) || av(l).fit < l.q) && ls.some(l => !C.lineBlocker(l) && av(l).fit > 0) ? btn('splitOrder', 'Send what is there, keep the rest for later', { d: { id: o.id } }) : ''}` : H`${mk ? form('ship', H`${LEFT()}<button class="btn go">Handed over to the courier</button>`, { id: o.id, c: 'row' }) : i && i.st === 'draft' ? btn('submit', 'Ask for approval', { c: 'go', d: { id: i.id } }) : ''}${btn('back', 'Change the order', { d: { id: o.id } })}`}<details class="push"><summary>Cancel this order</summary>${form('cancelOrder', H`${reasonChoice('cancel','reasonCode',true)}<input name="why" placeholder="Reason" aria-label="Reason" style="width:220px;margin:0" required><button class="btn stop">Cancel order</button>`, { id: o.id, c: 'row' })}</details></div>`) : ''}`, H`${chip(o.st)}${d && H`<a class="btn sm" href="#document-${d.id}">Original</a>`}${i && H`<a class="btn sm" href="#invoice-${i.id}">${label(i)}</a>`}${!mk && o.st === 'invoiced' ? H`<a class="btn sm ${!pod && can('delivery.record') ? 'go' : ''}" href="#delivery-${i.id}">${pod ? 'Proof of delivery' : can('delivery.record') ? 'Record the delivery' : 'Delivery'}</a>` : ''}`);
 }
 
 // ---- invoices and approvals ------------------------------------------------------------------------------------------------
@@ -8083,13 +8290,13 @@ ${ls.length ? panel('', H`<details class="print"><summary>See it as the customer
 ${panel('Who did what', H`<ul class="log">${pod ? H`<li>Delivered ${day(pod.on)}, received by ${pod.who}, recorded by ${who(pod.by)}</li>` : ''}<li>Prepared by ${who(i.by)}${i.made ? `, ${day(i.made.slice(0, 10), false)} ${i.made.slice(11)}` : ''}</li>${hist.map(x => H`<li>${C.LABELS[x.a]}: ${chip(x.st)} ${x.dec ? `by ${who(x.dec)}, ${day(String(x.at).slice(0, 10), false)}` : `asked by ${who(x.by)}`}${x.note && H`<br><small>${x.note}</small>`}</li>`)}${i.ok && !hist.some(x => x.dec) ? H`<li>Approved by ${who(i.ok)}</li>` : ''}</ul>`)}</div>
 <div>${panel('', H`<dl class="kv">${i.fee ? H`<dt>Delivery</dt><dd>${show(i.fee)}</dd>` : ''}<dt>Subtotal</dt><dd>${show(i.sub)}</dd><dt>${C.rateOf(i) ? `GST ${C.rateOf(i) / 100}%` : C.TAX[i.tax]}</dt><dd>${show(i.gst)}</dd>${i.com ? H`<dt>Less commission ${i.cpct / 100}%</dt><dd>-${show(i.com)}</dd><dt>Less GST on commission</dt><dd>-${show(i.cgst)}</dd>` : ''}<dt class="sum">Total SGD</dt><dd class="sum">${show(i.total)}</dd>${i.no && i.st === 'issued' ? H`<dt>Still open</dt><dd>${show(i.bal)}</dd><dt>Due</dt><dd>${day(i.due)}</dd>` : ''}${a ? H`<dt>Gross margin</dt><dd>${show(a.gm)} (${a.pct ?? 0}%)</dd>${a.com ? H`<dt>After commission</dt><dd>${show(a.net)} (${a.net_pct}%)</dd>` : ''}${a.free ? H`<dt>Free goods at cost</dt><dd>${show(a.free)}</dd>` : ''}` : ''}</dl>`)}
 ${i.kind === 'b2b' && i.st === 'issued' ? panel('Proof of delivery', pod ? H`<p>Received by ${pod.who} on ${day(pod.on)}. ${pod.paper ? 'The signed paper is there.' : H`<span class="chip warn">signed paper missing</span>`}</p><a class="btn sm" href="#delivery-${i.id}">Open</a>` : H`<p>The goods left on ${day(i.on)}. Nobody confirmed yet that they arrived.</p><a class="btn sm ${can('delivery.record') ? 'go' : ''}" href="#delivery-${i.id}">${can('delivery.record') ? 'Record the delivery' : 'Open'}</a>`) : ''}
-${i.kind === 'b2b' && i.on >= C.state.base && i.st === 'issued' && !i.fee && i.bal < i.total && !pod && can('finance.manage') ? panel('', H`<details><summary>Cancel with a full credit</summary><p>For an undelivered invoice with a payment. Approval returns the goods and keeps the money as customer credit.</p>${form('ledgerCancel', H`${field('Reason','why','',{req:1})}<button class="btn stop">Request cancellation credit</button>`,{id:i.id,c:'stack'})}</details>`) : ''}
+${i.kind === 'b2b' && i.on >= C.state.base && i.st === 'issued' && !i.fee && i.bal < i.total && !pod && can('finance.manage') ? panel('', H`<details><summary>Cancel with a full credit</summary><p>For an undelivered invoice with a payment. Approval returns the goods and keeps the money as customer credit.</p>${form('ledgerCancel', H`${reasonChoice('cancel')}${field('Reason','why','',{req:1})}<button class="btn stop">Request cancellation credit</button>`,{id:i.id,c:'stack'})}</details>`) : ''}
 ${i.no ? G.UI.books(i.no, ...T('notes').filter(n => n.i === i.id && n.no).map(n => n.no)) : ''}
 ${(can('orders.manage') || can('finance.manage')) && en.find(e => e.kind === 'invoice') && panel('Follow-up', H`${en.filter(e => e.kind === 'invoice').map(e => H`${(e.remarks || []).map(a => H`<p>${a.at} · ${who(a.by)} · ${a.what}</p>`)}${form('ledgerRemark', H`${field('Add a remark','remark','',{req:1})}<button class="btn sm">Save remark</button>`, {id:e.id,c:'stack'})}`)}`)}
 ${can('finance.manage') && en.length ? panel('Account', table(null, en.map(e => H`<tr><td>${KS[e.kind]}<span class="sku">${e.ref}</span></td><td>${day(e.on, false)}</td><td class="num">${show(e.v)}</td></tr>`))) : ''}
 ${['draft', 'submitted'].includes(i.st) && i.kind === 'b2b' && can('finance.manage') ? panel('', H`<details ${i.tax !== 'SR' ? 'open' : ''}><summary>GST on this invoice</summary>${form('tax', H`${select('Treatment', 'code', Object.entries(C.TAX), i.tax)}${field('Why no GST, and where the proof is', 'why', i.twhy || '')}<button class="btn">Save</button>`, { id: i.id, c: 'stack' })}</details>`) : ''}
-${i.st === 'issued' && can('finance.manage') ? panel('', H`<details ${cr ? 'open' : ''}><summary>Credit note, debit note or bad debt</summary>${form('note', H`${select('Kind', 'kind', [['credit', 'Credit, customer owes less'], ['debit', 'Debit, customer owes more'], ['bad_debt', 'Bad debt, will never be paid']])}${select('What it corrects', 'about', [['goods', 'Goods'], ['delivery', `Delivery charge${i.cpct ? ', no commission on it' : ''}`]])}${field('Amount before GST. Bad debt: the open amount', 'sub', cr ? C.fixed(cr.sub, 2) : '', { dec: 1, req: 1 })}${field('Reason', 'why', cr ? cr.why : '', { req: 1 })}<button class="btn go">Send for approval</button>`, { id: i.id, c: 'stack' })}</details><div style="margin-top:8px">${btn('dispute', i.disp ? 'Dispute is settled' : 'Customer disputes this', { c: 'sm', d: { id: i.id } })}</div>`) : ''}
-${i.st === 'issued' && i.kind !== 'opening' && (can('orders.manage') || can('finance.manage')) ? panel('', H`<details><summary>Cancel this invoice</summary><p class="soft">${i.kind === 'b2b' ? 'Stock, cost and the debt are reversed. The number stays used.' : 'The debt and the sales are reversed and the orders go back to the platform month, so the invoice can be made again. The goods stay with the platform. The number stays used.'}</p>${form('askCancel', H`${field('Reason', 'why', '', { req: 1 })}<button class="btn stop">Ask to cancel</button>`, { id: i.id, c: 'stack' })}</details>`) : ''}</div></div>`, H`${chip(i.st)}${i.disp ? H`<span class="chip bad">Disputed${C.daysDisputed(i) ? `, ${many(C.daysDisputed(i), 'day')} in all` : ''}</span>` : ''}${C.ordersOf(i).slice(0, 3).map(o => H`<a class="btn sm" href="#order-${o.id}">Order ${o.po}</a>`)}${i.st === 'submitted' && can('approve') ? H`<a class="btn go sm" href="#approvals-${i.id}">Decide</a>` : ''}`);
+${i.st === 'issued' && can('finance.manage') ? panel('', H`<details ${cr ? 'open' : ''}><summary>Credit note, debit note or bad debt</summary>${form('note', H`${reasonChoice('note','reasonCode',false)}${select('Kind', 'kind', [['credit', 'Credit, customer owes less'], ['debit', 'Debit, customer owes more'], ['bad_debt', 'Bad debt, will never be paid']])}${select('What it corrects', 'about', [['goods', 'Goods'], ['delivery', `Delivery charge${i.cpct ? ', no commission on it' : ''}`]])}${field('Amount before GST. Bad debt: the open amount', 'sub', cr ? C.fixed(cr.sub, 2) : '', { dec: 1, req: 1 })}${field('Reason', 'why', cr ? cr.why : '', { req: 1 })}<button class="btn go">Send for approval</button>`, { id: i.id, c: 'stack' })}</details><div style="margin-top:8px">${btn('dispute', i.disp ? 'Dispute is settled' : 'Customer disputes this', { c: 'sm', d: { id: i.id } })}</div>`) : ''}
+${i.st === 'issued' && i.kind !== 'opening' && (can('orders.manage') || can('finance.manage')) ? panel('', H`<details><summary>Cancel this invoice</summary><p class="soft">${i.kind === 'b2b' ? 'Stock, cost and the debt are reversed. The number stays used.' : 'The debt and the sales are reversed and the orders go back to the platform month, so the invoice can be made again. The goods stay with the platform. The number stays used.'}</p>${form('askCancel', H`${reasonChoice('cancel','reasonCode',true)}${field('Reason', 'why', '', { req: 1 })}<button class="btn stop">Ask to cancel</button>`, { id: i.id, c: 'stack' })}</details>`) : ''}</div></div>`, H`${chip(i.st)}${i.disp ? H`<span class="chip bad">Disputed${C.daysDisputed(i) ? `, ${many(C.daysDisputed(i), 'day')} in all` : ''}</span>` : ''}${C.ordersOf(i).slice(0, 3).map(o => H`<a class="btn sm" href="#order-${o.id}">Order ${o.po}</a>`)}${i.st === 'submitted' && can('approve') ? H`<a class="btn go sm" href="#approvals-${i.id}">Decide</a>` : ''}`);
 }
 // ---- proof of delivery ----------------------------------------------------------------------------------------------------
 const WAY = { way: 'On the way', paper: 'Signed paper missing', refused: 'Refused, not back yet', done: 'Delivered' };
@@ -8118,7 +8325,7 @@ function deliveryPage(id) {
   const worth = toCents(sum(no, x => { const l = get('ol', x.ol); return l.free ? 0 : x.q * l.pr; })), notes = T('notes').filter(n => n.i === i.id && n.kind === 'credit' && ['pending', 'issued'].includes(n.st)), short = worth - sum(notes, n => n.sub);
   return page(`Delivery of ${i.no}`, `${cust(i.c).name}${i.out ? ', ' + get('outlet', i.out).name : ''}, order ${C.theirOrder(i)}, left ${o ? wh(o.w).code + ' ' : ''}on ${day(i.on)}`, H`${o && o.note ? H`<div style="margin-bottom:16px">${flag('info', o.note, 'For the packer and the driver')}</div>` : ''}
 ${d ? H`<div class="split"><div>${panel('What arrived', H`${table(['Product', ['Sent', 1], ['Not accepted', 1], ['Back in stock', 1]], ls.map(l => { const x = no.find(r => r.ol === l.ol); return H`<tr class="${x && C.stillOut(x) ? 'flagged' : ''}"><td>${prod(l.p).name}${l.free ? H` <span class="chip">free</span>` : ''}</td><td class="num">${num(l.q)}</td><td class="num">${x ? num(x.q) : ''}</td><td class="num">${l.ret ? num(l.ret) : ''}</td></tr>`; }))}${d.note ? H`<p style="margin-top:12px">${d.note}</p>` : ''}`)}
-${back ? panel('Refused, not back yet', H`<p class="soft">${many(back, 'unit')} ${back === 1 ? 'is' : 'are'} in no warehouse until somebody books ${back === 1 ? 'it' : 'them'} back. A unit that is lost comes back as damaged and is then written off with an approval.</p>${no.filter(C.stillOut).map(x => H`<div style="border-top:1px solid var(--line2);padding:12px 0"><b>${prod(get('ol', x.ol).p).name}</b>, ${many(C.stillOut(x), 'unit')}${can('stock.move') ? form('return', H`${batchField(get('ol', x.ol))}${field('Units', 'q', C.stillOut(x), { int: 1, req: 1 })}${select('Condition', 'cond', [['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged']])}${field('Came back on', 'on', S.today, { type: 'date', min: i.on, max: S.today })}<input type="hidden" name="why" value="${`Not accepted at delivery: ${d.note}`.slice(0, 200)}"><button class="btn go">Take back</button>`, { id: x.ol, c: 'fields', style: 'align-items:end;margin-top:8px' }) : H`<br><small>The stock keeper books it back.</small>`}</div>`)}`) : ''}
+${back ? panel('Refused, not back yet', H`<p class="soft">${many(back, 'unit')} ${back === 1 ? 'is' : 'are'} in no warehouse until somebody books ${back === 1 ? 'it' : 'them'} back. A unit that is lost comes back as damaged and is then written off with an approval.</p>${no.filter(C.stillOut).map(x => H`<div style="border-top:1px solid var(--line2);padding:12px 0"><b>${prod(get('ol', x.ol).p).name}</b>, ${many(C.stillOut(x), 'unit')}${can('stock.move') ? form('return', H`${reasonChoice('return','reasonCode',true)}${batchField(get('ol', x.ol))}${field('Units', 'q', C.stillOut(x), { int: 1, req: 1 })}${select('Condition', 'cond', [['good', 'Good'], ['quarantine', 'Quarantine'], ['damaged', 'Damaged']])}${field('Came back on', 'on', S.today, { type: 'date', min: i.on, max: S.today })}<input type="hidden" name="why" value="${`Not accepted at delivery: ${d.note}`.slice(0, 200)}"><button class="btn go">Take back</button>`, { id: x.ol, c: 'fields', style: 'align-items:end;margin-top:8px' }) : H`<br><small>The stock keeper books it back.</small>`}</div>`)}`) : ''}
 ${d.paper ? panel('', H`<details class="signedby" ${G.ui.paper === d.id ? 'open' : ''}><summary>See the signed paper</summary>${signedPaper(d)}</details>`) : ''}</div>
 <div>${panel('', H`<dl class="kv"><dt>Delivered on</dt><dd>${day(d.on)}</dd><dt>Received by</dt><dd>${d.who}</dd><dt>Recorded by</dt><dd>${who(d.by)}, ${day(d.at.slice(0, 10), false)} ${d.at.slice(11, 16)}</dd><dt>Signed paper</dt><dd>${d.paper || H`<span class="chip warn">missing</span>`}</dd></dl>${!d.paper && may ? form('addPaper', H`${PAPER(1)}${SAMPLE}<button class="btn go">Add the signed paper</button>`, { id: d.id, c: 'stack', style: 'margin-top:14px' }) : ''}`)}
 ${worth ? panel('What the customer still owes for it', H`<p class="soft">The invoice has not changed. The goods not accepted are worth SGD ${show(worth)} before GST. The customer owes less only after a credit note, which Finance writes and a second person approves.</p>${notes.map(n => H`<p>Credit note${n.no ? ' ' + n.no : ''}, SGD ${show(n.sub)} before GST ${chip(n.st)}</p>`)}${short > 0 && open && can('finance.manage') ? btn('toCredit', 'Write the credit note', { c: 'sm', d: { i: i.id, sub: short } }) : ''}`) : ''}
@@ -8223,8 +8430,32 @@ ${panel('', H`${can('cost.view') && H`<h2>Stock from start to end</h2><dl class=
 
 // ---- set-up -----------------------------------------------------------------------------------------------------------------------------------
 const CH = { b2b: 'B2B', redmart: 'RedMart', lazada: 'Lazada', shopee: 'Shopee', amazon: 'Amazon' };
+function reasonChoice(kind, name='reasonCode', req=true, value='') {
+  return select('Reason code',name,Object.entries(C.offerReasons(kind)).map(([code,words])=>[code,code+' · '+words]),value,{blank:'Choose a code',req});
+}
+function reasonMaster(selected) {
+  const all = Object.entries(C.reasonGroups).sort((a,b)=>Number(can(b[1].right))-Number(can(a[1].right)));
+  const kind = Object.hasOwn(C.reasonGroups,selected) ? selected : all[0][0];
+  const g = C.reasonGroups[kind], may = can(g.right), rows = C.reasonList(kind);
+  const owner = g.right==='stock.move' ? 'Inventory updater' : 'Finance';
+  const controls = (operation,r) => H`<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="operation" value="${operation}">${r && H`<input type="hidden" name="code" value="${r.code}">`}`;
+  return H`<nav class="tabs" style="flex-wrap:wrap" aria-label="Reason groups">${all.map(([k,v])=>H`<a href="#master-reasons-${k}" ${kind===k && H`aria-current="page"`}>${v.name}</a>`)}</nav>
+    <section class="panel"><div class="row between"><h2>${g.name}</h2><span>${owner} · ${Object.keys(C.offerReasons(kind)).length} of 12 active choices</span></div>
+      ${may ? form('saveReason',H`${controls('add')}${field('New reason','words','',{req:1})}
+        ${g.debit.length>0 && H`<label class="tick"><input name="debit" type="checkbox" value="1">Allow on debit</label>`}<button class="btn go">Add reason</button>`,{c:'row'}) : H`<p>Read only. ${owner} maintains this list.</p>`}
+      <p class="soft">Codes are assigned automatically. Disabled reasons stay on previous transactions. Only unused custom descriptions can be edited.</p>
+      ${table(['Code','Description',...(g.debit.length?['Side']:[]),'Status','Actions'],rows.map(r=>H`<tr><td><b class="mono">${r.code}</b></td><td>${r.words}
+        ${may && !r.builtin && !r.used && H`<details><summary>Edit description</summary>${form('saveReason',H`${controls('rename',r)}${field('Description','words',r.words,{req:1})}<button class="btn sm">Save</button>`,{c:'row'})}</details>`}</td>
+        ${g.debit.length>0 && H`<td>${r.debit?'Debit or credit':'Credit'}</td>`}<td>${r.automatic?'Automatic':r.off?'Inactive':'Active'}</td><td>
+        ${r.stays?'Required':may?form('saveReason',H`${controls(r.off?'enable':'disable',r)}<button class="btn sm">${r.off?'Enable':'Disable'}</button>`):'—'}</td></tr>`))}
+    </section>`;
+}
+
 function master(tab = 'products') {
-  const tabs = { products: 'Products', customers: 'Customers and outlets', suppliers: 'Suppliers', prices: 'Prices', ...(can('cost.view') ? { fx: 'Exchange rates' } : {}), names: 'Name matches' }, may = can('masterdata.manage'), body = {
+  const selected = tab.startsWith('reasons-') ? tab.slice(8) : '';
+  if (selected) tab = 'reasons';
+  const tabs = { products: 'Products', customers: 'Customers and outlets', suppliers: 'Suppliers', prices: 'Prices', ...(can('cost.view') ? { fx: 'Exchange rates' } : {}), names: 'Name matches', reasons: 'Reason codes' }, may = can('masterdata.manage'), body = {
+    reasons: () => reasonMaster(selected),
     products: () => H`${may && panel('', H`<details><summary>Add a product</summary>${form('product', H`${field('SKU', 'sku', '', { req: 1 })}${field('Name', 'name', '', { req: 1 })}${field('Units per carton', 'ctn', '', { int: 1, req: 1 })}${field('Barcode, 8 to 14 digits', 'barcode', '', { int: 1 })}<button class="btn go">Save</button>`, { c: 'fields', style: 'align-items:end' })}</details>`)}${panel('', table(['Product', 'Barcode', ['Per carton', 1], 'Platform numbers'], T('prod').map(p => H`<tr><td>${p.name}<span class="sku">${p.sku}</span></td><td class="mono">${p.barcode}</td><td class="num">${p.ctn}</td><td>${T('alias').filter(a => a.p === p.id && CH[a.kind]).map(a => H`<div>${CH[a.kind]} <span class="mono">${a.v}</span></div>`)}</td></tr>`)))}`,
     customers: () => panel('', H`${table(['Customer', 'Channel', ['Pays in', 1], 'Rules', 'Outlets', ...(may ? [''] : [])], T('cust').map(c => H`<tr><td>${c.name}<span class="sku">${c.code}</span></td><td>${CH[c.ch]}</td><td class="num">${many(c.days, 'day')}</td><td>Ships from ${wh(c.wh).code}${c.ctn ? H`<br>Orders in cartons` : ''}${c.life ? H`<br>At least ${c.life} days shelf life` : ''}${c.com ? H`<br>Keeps ${c.com / 100}% commission` : ''}${c.incl ? H`<br>Order prices include GST` : ''}${c.limit !== null && c.limit !== undefined ? H`<br>Limit SGD ${show(c.limit)}` : ''}${waitsFor('master.terms', c.id)}</td><td>${T('outlet').filter(o => o.cust === c.id).map(o => H`<div>${o.code} ${o.name}</div>`)}</td>${may && H`<td><details><summary>Change</summary>${form('customer', H`${field('Pays in, days', 'days', c.days, { int: 1, req: 1 })}${field('Credit limit SGD', 'limit', c.limit !== null && c.limit !== undefined ? C.fixed(c.limit, 2) : '', { dec: 1 })}${field('Shelf life, days', 'life', c.life || '', { int: 1 })}${field('Commission %', 'com', c.com / 100, { dec: 1 })}${tick('incl', 'Prices on their orders include GST', { on: c.incl })}<button class="btn">Save</button><small>Days, limit, commission and GST count as soon as an approver agrees.</small>`, { id: c.id, c: 'stack', style: 'min-width:200px' })}</details></td>`}</tr>`))}<p class="soft" style="margin:14px 0 0">In the real system each outlet can get a locked Excel order form. It holds that customer's prices and nothing about cost, margin or other outlets.</p>`),
     suppliers: () => ['sup', 'fwd'].map(k => panel(k === 'sup' ? 'Suppliers' : 'Forwarders and hauliers', table(['Name', ...(k === 'sup' ? ['Invoices in'] : []), 'Hears a claim', ...(can('cost.view') ? ['Pay to'] : [])], T(k).map(s => H`<tr><td>${s.name}${s.new ? H` <span class="chip warn">new, waits for an approver</span>` : ''}</td>${k === 'sup' ? H`<td>${s.cur || ''}</td>` : ''}<td>${s.cdays ? `for ${many(s.cdays, 'day')}` : ''}${may ? H`<details><summary>${s.cdays ? 'Change' : 'Enter the days'}</summary>${form('claimDays', H`<input type="hidden" name="k" value="${k}">${field('Days for a claim', 'days', s.cdays || '', { int: 1 })}<small>As their terms say, from the day the goods came. Finance is reminded before.</small><button class="btn sm">Save</button>`, { id: s.id, c: 'stack', style: 'max-width:220px' })}</details>` : ''}</td>${can('cost.view') ? H`<td>${C.accountsOf(`${k}:${s.id}`).map(a => H`<div>${a.printed}${a.st === 'confirmed' ? '' : H` <span class="chip ${a.st === 'refused' ? 'bad' : 'warn'}">${a.st === 'refused' ? 'refused' : 'not confirmed'}</span>`}</div>`)}</td>` : ''}</tr>`)))),
@@ -8232,7 +8463,7 @@ function master(tab = 'products') {
     fx: () => H`${can('fx.manage') && form('fx', H`${select('Currency', 'cur', CURRENCIES.slice(0, -1).map(c => [c, c]))}${field('First of the month', 'm', C.monthOf(C.state.today), { type: 'date', req: 1 })}${field('1 unit in SGD', 'v', '', { dec: 1, req: 1, ph: '0.015400' })}<div class="row" style="align-items:end"><button class="btn go">Save rate</button></div>`, { c: 'panel fields', style: 'align-items:end' })}${panel('', H`<p class="soft">One rate per month, typed on the first. A shipment uses the rate of its invoice month and keeps it.</p>${table(['Month', ...CURRENCIES.slice(0, -1).map(c => ['1 ' + c, 1])], [...new Set(T('fx').map(f => f.m))].sort().reverse().map(m => H`<tr><td>${month(m)}</td>${CURRENCIES.slice(0, -1).map(c => { const r = T('fx').find(f => f.m === m && f.cur === c); return H`<td class="num">${r ? C.fixed(r.v, 6) : 'missing'}</td>`; })}</tr>`))}`)}`,
     names: () => { const l = some('alias', T('alias').slice().reverse(), a => H`<tr><td>${a.v}</td><td>${a.kind === 'supplier' ? (a.party ? get('sup', a.party).name : 'Supplier') : a.kind === 'customer' ? (a.party ? cust(a.party).name : 'Customer') : CH[a.kind]}</td><td>${prod(a.p).name}<span class="sku">${prod(a.p).sku}</span></td>${may ? H`<td><details><summary>Wrong?</summary>${form('rematch', H`<input type="hidden" name="kind" value="${a.kind}"><input type="hidden" name="party" value="${a.party || ''}"><input type="hidden" name="v" value="${a.v}"><select name="p" aria-label="Right product for ${a.v}" style="width:auto;margin:0">${options(T('prod').map(p => [p.id, p.name]), a.p)}</select><button class="btn sm">Change</button>`, { c: 'row', style: 'flex-wrap:nowrap' })}</details></td>` : ''}</tr>`); return panel('', H`<p class="soft">What suppliers, customers and platforms call our products. Supplier and customer wording is learned when somebody confirms it once.${may ? ' A wrong match repeats itself with every new paper: put it right here. Papers and orders already taken in stay as they are.' : ''}</p>${table(['They say', 'Who', 'We say', ...(may ? ['Correct a match'] : [])], l.rows)}${l.more}`); },
   };
-  return page('Master data', 'Clean here means no questions later. Prices need an approver, everything else is logged.', H`<nav class="tabs" aria-label="Master data">${Object.entries(tabs).map(([k, t]) => H`<a href="#master-${k}" ${tab === k ? H`aria-current="page"` : ''}>${t}</a>`)}</nav>${(tabs[tab] ? body[tab] : body.products)()}`);
+  return page('Master data', 'Prices require approval. Reason codes are managed by Inventory and Finance.', H`<nav class="tabs" aria-label="Master data">${Object.entries(tabs).map(([k, t]) => H`<a href="#master-${k}" ${tab === k ? H`aria-current="page"` : ''}>${t}</a>`)}</nav>${(tabs[tab] ? body[tab] : body.products)()}`);
 }
 const AGENTS = { document_reader: ['Document reader', 'Splits full-set scans and reads invoices, packing lists, bills of lading, permits and forwarder bills', 'Checks every field before it becomes a shipment'], order_reader: ['Order reader', 'Reads customer POs and courier labels that have no Excel or XML version', 'Confirms anything unmatched before stock is held'], sku_matcher: ['SKU matcher', 'Suggests our SKU for a name it has not seen', 'Confirms once, then the match is remembered'], reminder_writer: ['Reminder writer', 'Drafts payment reminders', 'Reads, edits and sends'], assistant: ['Assistant', 'Answers questions from live data, read only', 'Cannot post, approve or change anything'] };
 const NOT_THERE = 'No model runs here: the readings of the sample papers were prepared in advance, and nothing is sent anywhere.';
@@ -8291,7 +8522,7 @@ function find(q) {
 }
 
 G.UI = { balancesByLot, sheets, roll, Mark, opened, RULE, MOVES, units, blindOf, answered, TEXT, field, select, options, tick, products, waits, paperFree, rich, looked, H, page, panel, flag, btn, table, chip, link, form, esc, fig, num, expiry, icon, some, hits, label, who, INBOUND, KINDS, AGENTS, STAGE, queue,
-  screens: { documents, document: documentPage, shipments, shipment: shipmentPage, 'new-shipment': newShipment, stock, product: productPage, batch: batchPage, transfers, transfer: transferPage, counts, count: countPage, orders, order: orderPage, 'new-order': newOrder, invoices, invoice: invoicePage, deliveries, delivery: deliveryPage, approvals, platform, debtors, debtor: debtorPage, reminder: reminderPage, close, master, workers, rules, log, ask, find } };
+  screens: { reasons: () => master('reasons'), documents, document: documentPage, shipments, shipment: shipmentPage, 'new-shipment': newShipment, stock, product: productPage, batch: batchPage, transfers, transfer: transferPage, counts, count: countPage, orders, order: orderPage, 'new-order': newOrder, invoices, invoice: invoicePage, deliveries, delivery: deliveryPage, approvals, platform, debtors, debtor: debtorPage, reminder: reminderPage, close, master, workers, rules, log, ask, find } };
 })(globalThis);
 </script>
 <script>
@@ -8637,7 +8868,7 @@ const TYPE = a => C.ACCOUNTS[a][1];
 const impact = e => { const s = f => toCents(sum(e.lines.filter(l => f(l[0])), l => l[1])); return { stock: s(a => ['stock', 'stock_provision'].includes(a)), profit: -s(a => ['income', 'expense'].includes(TYPE(a))), gst: -s(a => ['gst_output', 'gst_input'].includes(a)), debtors: s(a => a === 'debtors') }; };
 const IMPACT = { stock: 'Stock', profit: 'Profit', gst: 'GST to pay', debtors: 'Customers owe' };
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + show(Math.abs(v));
-const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? show(toCents(Math.abs(l[1]))) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'Core export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required'}</span></div>
+const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? show(toCents(Math.abs(l[1]))) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required'}</span></div>
 ${can('finance.manage') && U.journalTrace?.(e)}
 ${table(['Ledger', ['Debit', 1], ['Credit', 1]], e.lines.map(l => H`<tr><td class="${l[1] < 0 ? 'cr' : ''}">${can('finance.manage') ? link('ledger-account~' + l[0] + '~' + monthOf(e.date) + '~' + monthEnd(e.date), C.ACCOUNTS[l[0]][0]) : C.ACCOUNTS[l[0]][0]}${l[2] && H` <small>${l[2]}</small>`}</td><td class="num">${side(l, true)}</td><td class="num">${side(l, false)}</td></tr>`))}
 <div class="impact">${Object.entries(IMPACT).filter(([n]) => i[n]).map(([n, t]) => H`<span>${t} <b>${signed(i[n])}</b></span>`)}${Object.entries(e.box).filter(([b, v]) => v && b !== '8').map(([b, v]) => H`<span>${b === '0' ? 'Outside GST' : `F5 box ${b}`} <b>${signed(v)}</b></span>`)}</div></section>`; };
@@ -8662,7 +8893,7 @@ ${U.sheets('The whole month', [['tally', 'Into Tally', panel('The month in Tally
 const two = c => C.fixed(c, 2);
 const FILES = {
   inventory: on => { const r = report(on), cost = can('cost.view'), money = x => cost ? [C.fixed(x.unit, 4), two(x.v), two(x.off), two(x.v - x.off)] : []; return [`Stock-${on}`, [{ name: 'Stock', title: `${C.state.set.company}. Stock at the end of ${day(on)}`, head: ['SKU', 'Product', ...r.W.map(w => w.code), 'Units', 'Units per carton', ...(cost ? ['Unit cost SGD', 'At cost SGD', 'Written down SGD', 'Net SGD'] : [])], rows: r.rows.map(x => [x.p.sku, x.p.name, ...x.by, x.q, x.p.ctn, ...money(x)]), foot: ['Total', '', ...r.W.map((w, n) => sum(r.rows, x => x.by[n])), r.q, '', ...(cost ? ['', two(r.v), two(r.off), two(r.v - r.off)] : [])] }, ...(cost ? [{ name: 'Written down or at risk', head: ['SKU', 'Product', 'Warehouse', 'Batch', 'Best before', 'Units', 'At cost SGD', 'Written down SGD', 'Why'], rows: r.nr.rows.map(x => [prod(x.p).sku, prod(x.p).name, wh(x.w).code, x.b, x.exp || '', x.q, two(x.cost), two(x.off), x.why]) }] : [])]]; },
-  journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...(can('finance.manage') && U.journalTraceHead || [])], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'Tally file' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required', ...(can('finance.manage') && U.journalTraceValues?.(e) || [])])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
+  journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...(can('finance.manage') && U.journalTraceHead || [])], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required', ...(can('finance.manage') && U.journalTraceValues?.(e) || [])])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
   tally: key => { C.need('margin.view'); return [`Tally-${key}`, C.tallyFiles(C.state.periods.find(x => x.m.startsWith(key)))]; },
   /** What the customer checks against their own books. */
   statement: id => { C.need('finance.manage'); const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.other ? [['', 'Other debit or credit', '', '', two(x.other), '', '']] : []), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
@@ -8697,7 +8928,7 @@ const match = (items, f) => {
   const hits = items.filter(f);
   return hits.length === 1 ? hits[0] : null;
 };
-const origin = e => e.by === 'core' ? 'Core export' : e.by === 'before' ? 'Brought forward' : 'Tally · manual entry required';
+const origin = e => e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Brought forward' : 'Tally · manual entry required';
 const byTime = (a, b) => a.on.localeCompare(b.on) || a.id - b.id;
 
 function source(e) {
@@ -8947,7 +9178,7 @@ function reportData(arg = '') {
     }
   } else {
     help = 'Full posting months touched by the range. Manual and opening lines stay separate. Compare the live calculation with the locked snapshot. A file does not prove import into Tally.';
-    head = ['Month','Status','Account','Core net','Manual','Opening','Rounding / provision','Live export','Locked export','Difference'];
+    head = ['Month','Status','Account','Net for export','Manual','Opening','Rounding / provision','Live export','Locked export','Difference'];
     for (const p of S.periods.filter(p => p.m >= S.base && p.m <= to && C.monthEnd(p.m) >= from)) {
       const journal = C.entries(p.m,C.monthEnd(p.m)), live = C.figures(p).journal || {}, locked = p.st === 'locked' ? p.snap?.journal : null;
       for (const [k, [name]] of Object.entries(C.ACCOUNTS)) {
@@ -9069,7 +9300,7 @@ function accountRows(key, journal) {
   return journal.flatMap(e => e.lines.filter(l => key === '*' || l[0] === key).map(([account, v, w]) => ({
     account: C.ACCOUNTS[account][0],
     on: e.date, ref: e.ref, v, kind: e.kind, label: C.ENTRY_KINDS[e.kind] || e.kind, voucher: e,
-    meta: e.text, info: [w, origin(e)].filter(Boolean).join(' · '), refs: '', links: [source(e)].filter(Boolean)
+    warehouse: w, meta: e.text, info: [w, origin(e)].filter(Boolean).join(' · '), refs: '', links: [source(e)].filter(Boolean)
   })));
 }
 function physicalRows(key, journal, end) {
@@ -9232,7 +9463,7 @@ function ledger(arg = '') {
       ${r.voucher && H`<button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
     ${mixed && H`<td>${r.account}</td>`}
     <td class="ledgerDescription"><b>${r.label}</b> ${r.meta && r.meta !== r.reasonText && H`<small>${r.meta}</small>`}
-      ${r.info && !stock && !r.payment && H`<small>${r.info}</small>`}
+      ${!stock && !r.payment && (customer?r.info:r.warehouse) && H`<small>${customer?r.info:r.warehouse}</small>`}
       ${r.payment ? paymentDetails(r.payment) : r.links.map(a => H` ${a}`)}
       ${customer && entryDetails(r)}
       ${stock && H`<details><summary>Cost source</summary><small>${r.by} · ${r.at}</small>${r.siteRef && H`<br><small>Units → balance · ${r.siteRef}</small>`}</details>`}</td>
@@ -9244,7 +9475,7 @@ function ledger(arg = '') {
   const missingLink = reason === 'missing' ? link(route(mode,key,from,to,query,kind,site),'Clear missing code filter') :
     missing > 0 && link(route(mode,key,from,to,query,kind,site,'missing'),missing + (missing === 1 ? ' line missing a code' : ' lines missing a code'));
   const summary = H`<div class="row between ledgerSummary"><b>${title}</b><span class="soft">${found.length} of ${rows.length} lines${found.length !== rows.length && ' · Totals cover the full period'}</span>
-    ${missingLink}
+    ${missingLink} ${link('master-reasons-adjust','Reason codes')}
     <details class="ledgerHelp"><summary>Guide</summary>${help} N/A means no code is expected for an ordinary entry. Not recorded means a special entry lacks a code. Source notes are shown separately. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
   const body = H`<div class="financeLedger">${head}${summary}${figures}${balanceGuide(x)}
     ${customer && customerTools(key,arg.split('~')[8])}${stock && stockExtras(x)}
@@ -9321,7 +9552,7 @@ function returns() {
   const rows = [...T('back').map(r => ({ ...r, to: '', st: r.st })), ...T('rets').map(r => { const o = get('orders', get('ol', r.ol).o), x = get('lots', r.lot); return { ref: r.ref, on: r.on, by: r.by, c: o.c, p: x.p, b: x.b, exp: x.exp, w: x.w, q: r.q, cond: r.cond, why: r.why, v: r.v, st: 'posted', o }; })].sort((a, b) => a.on < b.on ? 1 : a.on > b.on ? -1 : 0);
   const back = panel('Came back', table(['Return', 'Customer', 'Product and batch', ['Units', 1], ...(cost ? [['Value SGD', 1]] : []), 'Status'], rows.map(r => H`<tr><td>${r.ref}<br><small>${day(r.on)}${r.by ? `, by ${who(r.by)}` : ''}</small></td><td>${get('cust', r.c).name}<br><small>${r.o ? link('order-' + r.o.id, r.o.po || r.o.ref) : r.paper || 'without an order'}</small></td><td>${link('product-' + r.p, get('prod', r.p).name)}<br><small>${r.b}, best before ${day(r.exp)}, to ${get('wh', r.w).code}</small></td><td class="num">${num(r.q)}<br><small>${r.cond}</small></td>${cost && H`<td class="num">${r.v !== null && r.v !== undefined ? show(C.toCents(r.v)) : ''}</td>`}<td>${chip(r.st)}<br><small>${r.why}</small></td></tr>`), { empty: 'Nothing came back.' }));
   return page('Returns', 'Sold before this program started, or lent to a shop on consignment. Goods from an order of this program come back on that order.', H`
-${U.sheets('Returns', [can('stock.move') && ['ask', 'Returns without an order', form('oldReturn', H`<h2>Returns without an order</h2><div class="fields">${U.select('Customer', 'c', T('cust').map(c => [c.id, c.name]), '', { blank: 'Choose the customer', req: 1 })}${field('Number on the old paper', 'paper')}${U.select('Product', 'p', U.products(), '', { blank: 'Choose the product', req: 1 })}${field('Batch on the carton', 'b', '', { req: 1 })}${field('Best before', 'exp', '', { type: 'date', req: 1 })}${field('Units', 'q', '', { int: 1, req: 1 })}${U.select('To warehouse', 'w', T('wh').map(w => [w.id, `${w.code} ${w.name}`]))}${U.select('Condition', 'cond', COND, 'quarantine')}${field('Came back on', 'on', S.today, { type: 'date', max: S.today, req: 1 })}${field('Why', 'why', '', { req: 1 })}</div><small>An approver looks at it first: these goods come into the books without a sale behind them. They are valued at the last cost we know. If the customer gets money back, Finance corrects the old invoice.</small><div class="row" style="margin-top:14px"><button class="btn go">Ask to take them in</button></div>`, { c: 'panel' })], ['back', 'Came back', back]], 'back')}`);
+${U.sheets('Returns', [can('stock.move') && ['ask', 'Returns without an order', form('oldReturn', H`${U.select('Reason code','reasonCode',Object.entries(C.offerReasons('return')).map(([k,v])=>[k,k+' · '+v]),'',{blank:'Choose a code',req:1})}<h2>Returns without an order</h2><div class="fields">${U.select('Customer', 'c', T('cust').map(c => [c.id, c.name]), '', { blank: 'Choose the customer', req: 1 })}${field('Number on the old paper', 'paper')}${U.select('Product', 'p', U.products(), '', { blank: 'Choose the product', req: 1 })}${field('Batch on the carton', 'b', '', { req: 1 })}${field('Best before', 'exp', '', { type: 'date', req: 1 })}${field('Units', 'q', '', { int: 1, req: 1 })}${U.select('To warehouse', 'w', T('wh').map(w => [w.id, `${w.code} ${w.name}`]))}${U.select('Condition', 'cond', COND, 'quarantine')}${field('Came back on', 'on', S.today, { type: 'date', max: S.today, req: 1 })}${field('Why', 'why', '', { req: 1 })}</div><small>An approver looks at it first: these goods come into the books without a sale behind them. They are valued at the last cost we know. If the customer gets money back, Finance corrects the old invoice.</small><div class="row" style="margin-top:14px"><button class="btn go">Ask to take them in</button></div>`, { c: 'panel' })], ['back', 'Came back', back]], 'back')}`);
 }
 
 // ---- what this page leaves out ------------------------------------------------------------------------------
@@ -9828,11 +10059,12 @@ const alsoText = r => `${r.learned ? ' This is remembered.' : ''}${r.also ? ` ${
 const because = v => { if (!C.filled(v)) throw new C.Rule('reason', 'Give a reason in a few words.'); };
 const finalText = s => `${s.ref} now has its final invoice. ${s.off || s.fon ? 'What the prices changed goes to the stock that is left and to cost of sales, each its share.' : 'Nothing changed in the prices.'}`;
 const A = {
+  saveReason(i) { const code=C.saveReason(i); return {ok:code+' saved.', go:'master-reasons-'+i.kind}; },
   ledgerRematch(i) {
     C.rematchPayment(i.id, i.invoice, i.why);
     return {ok:'Invoice link updated. Customer balance unchanged.'};
   },
-  ledgerCancel(i) { C.requestPaidCancellation(get('inv', i.id), i.why); return {ok:'Full cancellation credit sent for approval.'}; },
+  ledgerCancel(i) { const note=C.requestPaidCancellation(get('inv', i.id), C.validateReason('cancel',i.reasonCode,i.why)); note.reasonCode=i.reasonCode; C.usedReason(i.reasonCode); return {ok:'Full cancellation credit sent for approval.'}; },
   ledgerRemark(i) {
     C.annotate(i.id, i.remark, i.reference);
     return {ok:'Remark added. Earlier entries are unchanged.'};
@@ -9840,6 +10072,7 @@ const A = {
   ledgerAdjust(i) {
     const amount = n(i.amount);
     if (amount <= 0 || !['debit', 'credit'].includes(i.side)) throw new C.Rule('ledger.amount', 'Enter a positive amount and select the side.');
+    C.validateReason('adjust',i.reasonCode,i.why,i.side==='debit');
     const e = C.adjustment(i.id,i.on,i.side === 'credit' ? -amount : amount,i.offset,i.why,i.reference,i.remark,i.external,i.reasonCode);
     return {ok:e.ref + ' added. Check the offset in Tally.', go:'ledger-customer~'+e.c};
   },
@@ -10058,9 +10291,9 @@ const A = {
   ownSave: i => G.Own.DO.save(i), ownDrop: i => G.Own.DO.drop(i), ownStart: i => G.Own.DO.start(i), ownBoard: i => G.Own.DO.board(i), ownBoardSet: i => G.Own.DO.boardSet(i), ownPut: i => G.Own.DO.put(i), ownOff: i => G.Own.DO.off(i), ownUp: i => G.Own.DO.up(i),
   take({ id }) { const [code, about] = pair(id); G.Watch.take(code, about); return { ok: 'It is yours now. It stays on the list until its cause is gone.' }; },
   hush({ id, until, why }) { const [code, about] = pair(id); G.Watch.hush(code, about, until, why); return { ok: `Quiet until ${C.day(until)}, unless it turns red before.` }; },
-  status(i) { need('stock.move'); if (i.write) { const a = C.requestDisposal(i.id, C.int(i.q), i.why); return { ok: `${a.ref} waits for an approver.` }; } C.changeStatus(i.id, C.int(i.q), i.to, i.why); return { ok: 'Condition changed. The value stays the same until it is written off.' }; },
+  status(i) { need('stock.move'); if (i.write) { const a = C.requestDisposal(i.id, C.int(i.q), C.validateReason('write_off',i.reasonCode,i.why)); a.reasonCode = i.reasonCode; C.usedReason(i.reasonCode); return { ok: `${a.ref} waits for an approver.` }; } C.changeStatus(i.id, C.int(i.q), i.to, i.why); return { ok: 'Condition changed. The value stays the same until it is written off.' }; },
   transfer(i) {
-    need('stock.move'); const t = C.transfer(i.a, i.b, allUnits(i), i.on, i.note, !!i.loaded);
+    need('stock.move'); const t = C.transfer(i.a, i.b, allUnits(i), i.on, i.note, !!i.loaded, i.reasonCode);
     return { ok: t.st === 'loaded' ? `${t.ref} is on the road. The goods are held at ${wh(t.a).code} until you enter what arrived.` : `${t.ref} posted.${t.x ? ' Add the cost of the crossing when the bill comes.' : ''}`, go: `transfer-${t.id}` };
   },
   arrive(i) { need('stock.move'); const t = C.arrive(i.id, allUnits(i, true), i.on, i.why), less = C.sum(T('trl').filter(l => l.t === t.id), l => l.ql - l.q); return { ok: `${t.ref} arrived.${less ? ` ${C.many(less, 'unit')} ${less === 1 ? 'stays' : 'stay'} at ${wh(t.a).code} in quarantine.` : ''}${t.cost === 'missing' ? ' Add the cost of the crossing when the bill comes.' : ''}` }; },
@@ -10074,7 +10307,7 @@ const A = {
     return { ok: say.join(' ') };
   },
   lift(i) { need('stock.move'); C.askLift(i.id, i.why); return { ok: 'An approver has to agree. The batch stays stopped until then.' }; },
-  oldReturn(i) { need('stock.move'); const r = C.oldReturn({ ...i, q: units(i.ctn, i.q, i.p ? prod(Number(i.p)).ctn : 1) }); return { ok: `${r.ref} waits for an approver. The goods are not in the books until then.` }; },
+  oldReturn(i) { need('stock.move'); const r = C.oldReturn({ ...i, why:C.validateReason('return',i.reasonCode,i.why), q: units(i.ctn, i.q, i.p ? prod(Number(i.p)).ctn : 1) }); r.reasonCode=i.reasonCode; C.usedReason(i.reasonCode); return { ok: `${r.ref} waits for an approver. The goods are not in the books until then.` }; },
   crossing(i) {
     need('inbound.cost'); if (!C.filled(i.no)) throw new C.Rule('transfer.number', 'Enter the invoice number of this bill.');
     const by = sender(i, n(i.total)); if (by.waits) return { bad: by.waits, wait: 1 };
@@ -10111,7 +10344,7 @@ const A = {
   ship(i) { need('orders.manage'); C.shipOrder(get('orders', i.id), i.on || C.state.today); return { ok: 'Handed over. The stock has left, the sale comes with the monthly invoice.' }; },
   submit({ id }) { need('orders.manage'); C.submit(get('inv', id)); return { ok: 'Waiting for an approver.' }; },
   back({ id }) { need('orders.manage'); const o = get('orders', id); if (o.st !== 'reserved') throw new C.Rule('order.state', 'This order holds no stock any more. Load the page again.'); C.letGo(o, 'review'); C.audit(`${o.po} taken back to change it`, `order-${o.id}`); return { ok: 'The hold is released. Change the order and hold again.' }; },
-  cancelOrder(i) { need('orders.manage'); const o = get('orders', i.id); because(i.why); if (!['review', 'reserved'].includes(o.st)) throw new C.Rule('order.state', 'Goods have already left on this order. Use a return or cancel the invoice.'); C.letGo(o, 'cancelled'); C.audit(`${o.po} cancelled: ${i.why.trim()}`, `order-${o.id}`); return { ok: 'Cancelled. The stock is free again.' }; },
+  cancelOrder(i) { need('orders.manage'); const o = get('orders', i.id); because(i.why); if (!['review', 'reserved'].includes(o.st)) throw new C.Rule('order.state', 'Goods have already left on this order. Use a return or cancel the invoice.'); o.reason=C.validateReason('cancel',i.reasonCode,i.why); o.reasonCode=i.reasonCode; C.usedReason(i.reasonCode); C.letGo(o, 'cancelled'); C.audit(`${o.po} cancelled: ${i.why.trim()}`, `order-${o.id}`); return { ok: 'Cancelled. The stock is free again.' }; },
   stillHere({ id }) { need('orders.manage'); const o = get('orders', id); C.stillHeld(o); return { ok: `${o.po} keeps its goods. It is asked again after ${C.day(C.holdUntil(S().today), false)}.` }; },
   lost(i) { need('orders.manage'); const x = C.askLost(i.id, C.int(i.q), i.on, i.why); return { ok: `${x.ref} waits for an approver. Until then nothing is booked.` }; },
   batch(i) { need('orders.manage'); const ids = i.ids || []; if (!ids.length) throw new C.Rule('batch', 'Tick at least one platform order.'); const bad = []; let ok = 0; ids.forEach(id => { const o = get('orders', id); try { i.how === 'ship' ? C.shipOrder(o, i.on || C.state.today) : C.reserveOrder(o); ok++; } catch (e) { if (!(e instanceof C.Rule)) throw e; bad.push(`${o.po}: ${e.message}`); } }); return { ok: ok ? `${C.many(ok, 'order')} ${i.how === 'ship' ? 'handed over' : ok === 1 ? 'holds stock' : 'hold stock'}.` : '', bad: bad.join('\n') }; },
@@ -10121,7 +10354,9 @@ const A = {
   deliver(i) { need('delivery.record'); const x = get('inv', i.id), d = C.recordDelivery(x, i, i.paper || (i.sample ? { name: `${x.no}-signed.jpg` } : null)), q = sum(C.refusals(d), r => r.q); return { ok: `Delivered on ${C.day(d.on)}, received by ${d.who}${q ? `. ${q} not accepted: book them back when the van returns` : ''}${d.paper ? '' : '. The signed paper is still missing'}.` }; },
   addPaper(i) { need('delivery.record'); const d = get('dlv', i.id); if (!i.paper && !i.sample) throw new C.Rule('delivery.paper', 'Choose the photo or scan, or tick the invented paper.'); C.addPaper(d, i.paper || { name: `${get('inv', d.i).no}-signed.jpg` }); return { ok: 'Signed paper added.' }; },
   undeliver(i) { need('delivery.record'); C.takeDeliveryBack(get('dlv', i.id), i.why); return { ok: 'The record is taken back. The goods count as on the way again.' }; },
-  return(i) { need('stock.move'); const back = C.customerReturn(i.id, C.int(i.q), i.cond, i.why, i.on || C.state.today, i.batch || null, i.credit === '1'); return { ok: back.credit ? `Returned to stock. Credit ${back.credit.no} issued for SGD ${C.show(back.credit.total)}.` : 'Taken back into the same batch, at the cost it left with. The credit note is a separate step in Finance.' }; },
+  return(i) { need('stock.move'); const m=T('moves').length, n=T('rets').length; const back = C.customerReturn(i.id, C.int(i.q), i.cond, C.validateReason('return',i.reasonCode,i.why), i.on || C.state.today, i.batch || null, i.credit === '1'); [...T('moves').slice(m),...T('rets').slice(n)].forEach(r=>r.reasonCode=i.reasonCode);
+    if (back.credit) back.credit.reasonCode=i.reasonCode;
+    C.usedReason(i.reasonCode); return { ok: back.credit ? `Returned to stock. Credit ${back.credit.no} issued for SGD ${C.show(back.credit.total)}.` : 'Taken back into the same batch, at the cost it left with. The credit note is a separate step in Finance.' }; },
   approve(i) { need('approve'); const x = C.approve(get('inv', i.id), i.ack || [], i.seen ?? null); return { ok: `${x.no} issued to ${cust(x.c).name}.`, go: 'approvals' }; },
   approveClean() { need('approve'); const l = T('inv').filter(i => i.st === 'submitted').filter(i => { const a = C.analyse(i); return !a.free4 && !C.pending('invoice.free_goods', i.id) && !C.flags(i, a).length && !C.pending('invoice.issue', i.id)?.makers.includes(C.state.user); }), out = l.map(i => C.approve(i).no); if (!out.length) throw new C.Rule('approval.none', 'No invoice is free of warnings.'); return { ok: `${out.join(', ')} issued.`, go: 'approvals' }; },
   freeOk({ id }) { need('approve'); C.decide(C.pending('invoice.free_goods', Number(id)).id, true); return { ok: 'Free goods approved. Now decide on the invoice.', go: `approvals-${id}` }; },
@@ -10130,9 +10365,13 @@ const A = {
   decide({ id, yes, why }) { need('approve'); const x = get('appr', id); C.decide(id, yes === '1', why); return { ok: `${C.LABELS[x.a]}: ${yes === '1' ? 'approved' : 'refused'}.` }; },
   report({ c }) { need('orders.manage'); const k = cust(c), from = C.state.periods.filter(p => p.st === 'open').map(p => p.m).sort()[0], to = monthEnd(from), m = C.platformMonth(k, from, to); C.saveReport(k, from, to, m.rows.map((r, j) => ({ p: r.p, q: r.net + (k.ch === 'lazada' && j === 0 ? 1 : 0), v: r.value }))); return { ok: 'Report loaded and compared with what we handed over.' }; },
   platformDraft(i) { need('orders.manage'); const from = C.state.periods.filter(p => p.st === 'open').map(p => p.m).sort()[0], x = C.platformDraft(cust(i.id), from, monthEnd(from), i.note); return { ok: `${x.draft} waits for an approver, SGD ${show(x.total)}.` }; },
-  note(i) { need('finance.manage'); C.requestNote(get('inv', i.id), i.kind, n(i.sub), i.why, i.about === 'delivery'); if (G.ui) G.ui.credit = null; return { ok: i.kind === 'bad_debt' ? 'The write-off waits for an approver.' : 'The note waits for an approver.' }; },
+  note(i) { need('finance.manage'); const why = i.kind==='bad_debt' ? i.why : C.validateReason('note',i.reasonCode,i.why,i.kind==='debit');
+    const note = C.requestNote(get('inv', i.id), i.kind, n(i.sub), why, i.about === 'delivery');
+    if (i.kind!=='bad_debt') {note.reasonCode=i.reasonCode; C.usedReason(i.reasonCode);} if (G.ui) G.ui.credit = null; return { ok: i.kind === 'bad_debt' ? 'The write-off waits for an approver.' : 'The note waits for an approver.' }; },
   dispute({ id }) { need('finance.manage'); const i = get('inv', id); C.dispute(i); return { ok: i.disp ? 'Marked as disputed. No reminders for this one.' : 'Settled.' }; },
-  askCancel(i) { const x = get('inv', i.id); if (!can('orders.manage')) need('finance.manage'); because(i.why); C.assertCancellable(x); C.ask('invoice.cancel', 'invoice', x.id, [], i.why); C.audit(`Asked to cancel ${x.no}: ${i.why}`, `invoice-${x.id}`); return { ok: 'The cancellation waits for an approver.' }; },
+  askCancel(i) { const x = get('inv', i.id); if (!can('orders.manage')) need('finance.manage'); because(i.why); C.assertCancellable(x); if (C.pending('invoice.cancel',x.id)) throw new C.Rule('cancel.pending','Cancellation already requested.');
+    const request=C.ask('invoice.cancel', 'invoice', x.id, [], C.validateReason('cancel',i.reasonCode,i.why));
+    request.reasonCode=i.reasonCode; C.usedReason(i.reasonCode); C.audit(`Asked to cancel ${x.no}: ${i.why}`, `invoice-${x.id}`); return { ok: 'The cancellation waits for an approver.' }; },
   receipt(i) {
     need('finance.manage');
     const by = Object.fromEntries(Object.entries(i.a || {}).filter(x => C.filled(x[1])).map(([k, v]) => [k, n(v)]));
@@ -10482,8 +10721,8 @@ ${panel('Start again', H`<p>Puts every table back to the morning of 22 December 
 ${panel('Is everything still in balance?', (() => { const bad = C.integrity(), d = C.controlDiff(); return H`<dl class="kv"><dt>Batches, cost layers and ledger</dt><dd>${bad.length ? H`<span class="chip bad">${bad[0]}</span>` : H`<span class="chip good">agree</span>`}</dd><dt>Debtor control and open invoices</dt><dd>${d ? H`<span class="chip bad">${show(d)}</span>` : H`<span class="chip good">agree</span>`}</dd></dl><p class="soft" style="margin-top:12px">Checked again each time this page opens. The real system runs the same check every night and before a month can close.</p>`; })())}</div>`); };
 
 // ---- frame ---------------------------------------------------------------------------------------------------
-const NAV = [['', [['today', 'Today'], ['ask', 'Ask the data']]], ['Inbound', [['documents', 'Documents', 'cost.view', 'docs'], ['shipments', 'Shipments', null, 'ships']]], ['Inventory', [['stock', 'Stock'], ['inventory', 'Stock report'], ['transfers', 'Transfers'], ['returns', 'Returns'], ['counts', 'Counts and write-offs']]], ['Orders', [['orders', 'Orders', null, 'orders'], ['invoices', 'Invoices'], ['deliveries', 'Deliveries'], ['platform', 'Platform month']]], ['Decide', [['approvals', 'Approvals', null, 'appr'], ['answers', 'Please have a look', 'look', 'odd'], ['warnings', 'Early warnings', null, 'sig'], ['measures', 'Measures']]], ['Finance', [['debtors', 'Debtors'], ['ledger', 'Ledger'], ['journal', 'Journal', 'margin.view'], ['close', 'Month-end and Tally'], ['own', 'Own reports'], ['excel', 'Data for Excel']]], ['Setup', [['master', 'Master data'], ['workers', 'AI workers'], ['rules', 'Settings', 'admin'], ['log', 'Audit log']]], ['', [['words', 'Words and first day']]], ['Playground', [['tour', 'Guided tour'], ['left-out', 'What is not in here'], ['clock', 'Clock and reset']]]];
-const ICON = { ledger: 'list', inventory: 'reports', answers: 'returns', warnings: 'tour', excel: 'grid', 'left-out': 'list', words: 'documents' };   // the same signs as in the menu of the system
+const NAV = [['', [['today', 'Today'], ['ask', 'Ask the data']]], ['Inbound', [['documents', 'Documents', 'cost.view', 'docs'], ['shipments', 'Shipments', null, 'ships']]], ['Inventory', [['stock', 'Stock'], ['inventory', 'Stock report'], ['transfers', 'Transfers'], ['returns', 'Returns'], ['counts', 'Counts and write-offs']]], ['Orders', [['orders', 'Orders', null, 'orders'], ['invoices', 'Invoices'], ['deliveries', 'Deliveries'], ['platform', 'Platform month']]], ['Decide', [['approvals', 'Approvals', null, 'appr'], ['answers', 'Please have a look', 'look', 'odd'], ['warnings', 'Early warnings', null, 'sig'], ['measures', 'Measures']]], ['Finance', [['debtors', 'Debtors'], ['ledger', 'Ledger'], ['journal', 'Journal', 'margin.view'], ['close', 'Month-end and Tally'], ['own', 'Own reports'], ['excel', 'Data for Excel']]], ['Setup', [['master', 'Master data'], ['reasons','Reason codes'], ['workers', 'AI workers'], ['rules', 'Settings', 'admin'], ['log', 'Audit log']]], ['', [['words', 'Words and first day']]], ['Playground', [['tour', 'Guided tour'], ['left-out', 'What is not in here'], ['clock', 'Clock and reset']]]];
+const ICON = { reasons:'list', ledger: 'list', inventory: 'reports', answers: 'returns', warnings: 'tour', excel: 'grid', 'left-out': 'list', words: 'documents' };   // the same signs as in the menu of the system
 const PARENT = { document: 'documents', shipment: 'shipments', product: 'stock', batch: 'stock', transfer: 'transfers', count: 'counts', order: 'orders', 'new-order': 'orders', 'new-shipment': 'shipments', invoice: 'invoices', delivery: 'deliveries', debtor: 'debtors', reminder: 'debtors' };
 const badges = () => ({ docs: T('docs').filter(d => U.INBOUND.includes(d.kind) && U.waits(d)).length, ships: T('ships').filter(s => s.st === 'draft').length, orders: T('orders').filter(o => o.st === 'review').length + T('docs').filter(d => !U.INBOUND.includes(d.kind) && U.waits(d)).length, appr: T('appr').filter(x => x.st === 'pending').length, odd: C.unseen().filter(o => o.by !== S().user).length, sig: C.sum(G.Watch.warnings().filter(w => w.told.includes(C.me().role)), w => w.loud.length) });
 
@@ -10538,6 +10777,9 @@ function say({ ok, bad }) {
 /** Runs one action. Everything it changed is undone when a rule says no, like a database transaction. */
 const pair = id => { const s = String(id), n = s.indexOf('|'); return [s.slice(0, n), s.slice(n + 1)]; };   // a warning: which rule, and what about
 function attempt(name, { sure, said, ...data } = {}) {
+  // Legacy text-only forms use the reserved Other code, matching the server.
+  const group = ({return:'RT',oldReturn:'RT',askCancel:'CX',cancelOrder:'CX',ledgerCancel:'CX',note:'CN',status:'WO'})[name];
+  if (group && data.reasonCode===undefined && C.filled(data.why)) data.reasonCode=group==='CX'?'other':group+'-OTH';
   const before = JSON.stringify(C.pack(C.state));
   S().minute = Math.min(1435, S().minute + 4);
   try { const out = C.answering({ sure, why: said }, () => A[name](data) || {}); G.Watch.look(); return out; } catch (e) { C.boot(JSON.parse(before)); throw e; }
