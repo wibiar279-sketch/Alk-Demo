@@ -696,6 +696,9 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
   .financeLedger button[data-ledger-line]{display:block;margin:3px 0 0}
   .financeLedger .ledgerSummary .soft{flex-basis:100%;order:3}
 }
+
+/* Account links also match the stock count link rule. Keep the amount columns visible. */
+.main td a[href^="#ledger-account~"]{white-space:normal;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
