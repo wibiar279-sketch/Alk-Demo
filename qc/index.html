@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self' data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; img-src 'self' data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="robots" content="noindex,nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#152857">
@@ -268,6 +268,63 @@ footer{display:block}footer a{display:inline-block;margin-top:7px}
 .axis span{font-size:11px}.history td,.history th{font-size:12px}
 .mobile .nav{font-size:12px}
 }
+body:has(dialog[open]){overflow:hidden}
+.task{text-align:left}.queue{max-height:335px}.task>b{line-height:1.4}
+.review p,.info p,.body p{line-height:1.55;margin:5px 0 0;color:var(--soft);overflow-wrap:anywhere}
+.review p{font-size:14px}.review .bar-title a{display:flex;align-items:center;gap:6px;font-size:14px;font-weight:600}
+.review .bar-title{margin-bottom:6px}.review .i{height:16px;width:16px}.review details{margin-top:10px}
+.analysis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:18px;margin-block:15px}
+.analysis a{font-weight:620;font-size:15px}
+table small{display:block;color:var(--soft);line-height:1.5;margin-top:4px;font-size:12.5px}
+table.cases td,table.history td{vertical-align:top;line-height:1.48;padding-block:15px}
+.cases td:nth-child(1),.cases td:nth-child(3),.cases td:nth-child(5),.cases td:last-child{white-space:nowrap;width:1%}
+.cases td:nth-child(2),.history td:nth-child(2){width:24%;overflow-wrap:anywhere}
+.cases td:nth-child(2) b,.history td:nth-child(2) b{font-weight:630;color:var(--hi)}
+.cases td:first-child button,.history td:nth-child(2) button,.stepLink{color:var(--act);font-weight:630;line-height:1.48}
+.result{overflow-wrap:anywhere}.result small{font-size:13px;line-height:1.55}.result strong{color:var(--hi);font-weight:600}
+.codes{color:var(--violet)}.docs{align-items:start;flex-direction:column;gap:5px}
+.docs a{font-weight:550}.docs .i{width:14px;height:14px}.history td:first-child{white-space:nowrap}
+#detail{width:min(94vw,930px);max-height:92dvh;scrollbar-gutter:stable}
+#detail header{z-index:3}.body{padding:20px 24px 26px}.body>div:first-child h2{font-size:23px;letter-spacing:-.02em}
+#dialogTitle .tag{margin-left:8px;vertical-align:middle}.finding{border-left:4px solid var(--amber);border-radius:9px;background:var(--ambersoft);padding:15px 18px}
+.finding.f1{background:var(--redsoft);border-color:var(--red)}.finding.f0{background:var(--greensoft);border-color:var(--green)}
+.finding p,.step p{color:var(--ink);line-height:1.55}.step{padding:14px 17px;background:var(--sunk);border-radius:12px}
+.step h4{color:var(--act);font-size:14px;margin-bottom:6px}.step p strong,.context p strong{color:var(--hi);margin-right:6px}
+.body h3{font-size:17px}.body>h3{padding-top:9px}.context{margin-top:5px}.docbar{display:flex;gap:8px;flex-wrap:wrap}
+details{border-top:1px solid var(--line);padding-top:10px}summary{cursor:pointer;font-size:14px;color:var(--act);font-weight:600;line-height:1.5}
+details[open] summary{margin-bottom:10px}details p{font-size:14px}.events article{border-left:3px solid var(--line);padding-left:14px;margin-block:10px}.events b{font-size:13px}
+.entries{overflow-x:auto}.entries td:not(:first-child),.entries th:not(:first-child){text-align:right}.entries h4{margin:14px 0 6px;font-size:14px}.entries td{padding:5px 8px;overflow-wrap:anywhere}
+.shot{margin-top:12px}.imagebtn{display:inline-flex;align-items:center;gap:7px;color:var(--act);font-weight:570;font-size:14px}.imagebtn .i{width:16px;height:16px}
+.warntext,.body .warntext{font-size:14px;color:var(--amber)}
+.shot figure{margin:0}.shot figcaption{font-size:13px;color:var(--soft);line-height:1.65}.shot figure>div{overflow:auto;max-height:67vh;margin-top:7px}
+.shot figure>div button,.shot figure img{display:block;width:100%;height:auto;cursor:zoom-in}
+.shot figure.zoom>div button,.shot figure.zoom img{width:max-content;max-width:none;cursor:zoom-out}
+.editor form,.editor label{display:grid;gap:7px;font-size:14px}.editor label{font-weight:600}.editor select,.editor textarea{font:inherit;color:var(--ink);font-weight:400;border-radius:8px;background:var(--panel);border:1px solid var(--line);padding:8px;width:100%}
+.editor textarea{resize:vertical}.editor .btn{justify-self:start;background:var(--actbg);color:white}#editAlert{color:var(--red)}
+.info .links{flex-wrap:wrap}.btn{justify-content:center}.btn .i{flex-shrink:0}.body .btn{min-height:36px}
+@media(min-width:741px) and (max-width:1200px){
+.cases td,.cases th,.history td,.history th{font-size:13px;padding-inline:5px}.cases td small{font-size:12px}
+.cases td:nth-child(2){width:22%}.cases .tag{padding:2px 6px}
+}
+@media(max-width:740px){
+#detail{width:97vw;max-width:97vw;max-height:94dvh;scrollbar-gutter:auto}#detail header{padding:10px 12px}#dialogTitle{font-size:16px}
+.body{padding:13px}.body .btn{font-size:13px;padding:6px 9px}.step,.finding{padding:12px}.body p{font-size:14px}.body>div:first-child h2{font-size:19px}
+table.history,table.history tbody{display:block}.history thead{display:none}
+table.cases tr,table.history tr{display:grid;grid-template-columns:1fr auto;gap:10px 7px;align-items:start;padding:15px 0;border-bottom:1px solid var(--line)}
+table.cases tr td:nth-child(n),table.history tr td:nth-child(n){margin:0;order:initial;width:auto;padding:0;font-size:14px;white-space:normal;line-height:1.5;border:0;color:var(--ink)}
+.cases tr td:nth-child(1){grid-area:1/1}.cases tr td:nth-child(1) small,.history tr td:nth-child(2) small{display:inline-block;margin:0 0 0 7px}
+.cases tr td:nth-child(2){grid-area:2/1/3/3}.cases tr td:nth-child(3){grid-area:1/2;text-align:right}.cases tr td:nth-child(3) small{display:inline;margin-left:6px}
+.cases tr td:nth-child(4){grid-area:3/1/4/3}.cases tr td:nth-child(5){grid-area:4/1}.cases tr td:nth-child(5) small{display:inline;margin-left:8px}
+.cases tr td:nth-child(6){grid-area:4/2}.docs{flex-direction:row;gap:12px}
+.history tr td:first-child{grid-area:1/2;text-align:right}.history tr td:nth-child(2){grid-area:1/1}.history tr td:nth-child(2) b{display:block}
+.history tr td:nth-child(3){grid-area:2/1}.history tr td:nth-child(4){grid-area:2/2}.history tr td:nth-child(3):before{content:'Dari '}.history tr td:nth-child(4):before{content:'Ke '}.history tr td:nth-child(5){grid-area:3/1/4/3}.history tr td:last-child{grid-area:4/1/5/3}
+.tools .row .select{min-width:0}.tools .row select{width:100%;font-size:12px}.tabs button{white-space:normal}.bar-title{flex-wrap:wrap}
+}
+.head .row{flex-wrap:wrap}.head{flex-wrap:wrap;gap:10px}.head .file{cursor:pointer}
+.docs button,.review button.small-link{display:flex;align-items:center;color:var(--act);gap:4px;font-size:14px;font-weight:550}
+#hdmsg,.shot small{font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+#hdmsg{margin-top:8px}.head .btn{white-space:nowrap}.head .file input, .docbar .file input{cursor:pointer}
+@media(max-width:600px){.head .row{gap:6px}.head .btn{padding:7px;font-size:13px}.head .row .btn .i{display:none}.docs button,.docs a{font-size:13px}}
 </style>
 </head>
 <body>
@@ -307,13 +364,13 @@ footer{display:block}footer a{display:inline-block;margin-top:7px}
 <div class="about"><div><b>Monitor QC</b><br>Python · PostgreSQL</div></div></aside>
 <div class="page"><header class="top">
 <button class="round menuButton" data-menu aria-label="Menu" aria-controls="side" aria-expanded="false"><svg class="i"><use href="#i-menu"/></svg></button>
-<label class="search"><svg class="i"><use href="#i-search"/></svg><input type="search" id="global" aria-label="Cari seluruh skenario" placeholder="Cari ID atau modul…" autocomplete="off"><kbd>Ctrl K</kbd></label>
+<label class="search"><svg class="i"><use href="#i-search"/></svg><input type="search" id="global" aria-label="Cari seluruh skenario" placeholder="Cari SYS-08, alasan atau hasil…" autocomplete="off"><kbd>Ctrl K</kbd></label>
 <span class="date" id="date"></span>
 <button id="theme" class="round" title="Ganti tema terang atau gelap" aria-label="Ganti tema terang atau gelap"><svg class="i"><use href="#i-theme"/></svg></button>
 <label class="select"><svg class="i"><use href="#i-account"/></svg><select id="workspace" aria-label="Ruang kerja"><option value="dasbor">Monitor QC</option><option value="daftar">Semua skenario</option><option value="retest">Histori retest</option><option value="sumber">Validasi sumber</option><option value="demo">Alk-Demo</option></select><svg class="i"><use href="#i-next"/></svg></label>
 </header>
 <main><div id="waiting" role="status">Memuat hasil QC…</div><div id="content"></div>
-<footer><span>Ringkasan publik · Rincian pengujian tersedia di ALK dengan akses GitHub.</span><a href="../">Buka Alk-Demo</a></footer>
+<footer><span>ALK · Hasil uji lokal dengan data sintetis · QC 16</span><a href="../">Buka Alk-Demo</a></footer>
 </main></div></div>
 <nav class="mobile" id="bottom" aria-label="Navigasi cepat"></nav>
 <dialog id="detail" aria-labelledby="dialogTitle"></dialog>
@@ -342,12 +399,12 @@ try{setTheme(localStorage.getItem('alk-qc-theme')||(matchMedia('(prefers-color-s
 $('theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
 const dateFmt=(s)=>new Date(s+'T00:00:00+07:00').toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
 $('date').textContent=new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Jakarta'});
-let data,source,privateRows=null,rows=[],hist=[],visible=[],page=1,size=10,focus=0,mod='',stat='',prio='',term='',sort=0,dir=1,notice,view='dasbor',busy=false;
+let data,source,changed=false,rows=[],hist=[],visible=[],page=1,size=10,focus=0,mod='',stat='',prio='',term='',sort=0,dir=1,notice,view='dasbor',busy=false;
 const has=(r,f)=>[true,r.g===6,r.j>0,r.reason===1][f];
 const focusText=r=>focuses.filter((v,i)=>i&&has(r,i)).join(', ')||'Umum';
 const count=(s,a=rows)=>a.filter(r=>r.s===s).length;
 const tally=(k,a=rows)=>a.reduce((n,r)=>n+r[k],0);
-const names=r=>privateRows?esc(privateRows[r.id-1].title):modules[r.g];
+const names=r=>esc(r.c.title);
 function toast(s){clearTimeout(notice);$('feedback').textContent=s;notice=setTimeout(()=>$('feedback').textContent='',4100)}
 function validate(x){
  const int=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -360,38 +417,45 @@ function validate(x){
  }
 }
 function apply(x){
- validate(x);data=x;
- rows=x.cases.map(([g,s,p,n,j,reason],i)=>({id:i+1,g,s,p,n,j,reason,key:publicID(i+1)}));
- hist=[...x.history].reverse().map(([at,id,before,s])=>({at,id,before,s}));
+ validate(x);
+ if(x.version!==2||x.details.length!==x.cases.length||x.events.length!==x.history.length||new Set(x.details.map(c=>c.id)).size!==214)throw Error('Rincian belum lengkap.');
+ const fresh=x.cases.map(([g,s,p,n,j,reason],i)=>{
+ const c=x.details[i];
+ if(!/^[A-Z]{1,5}-?\d{2}$/.test(c.id)||c.status!==['Lulus','Gagal','Tahan'][s]||!c.title||!c.outcome.reason||c.steps.length!==n||c.gl.length!==j||c.proof.length!==n||!c.steps.every(a=>a.length===3))throw Error('Periksa '+c.id);
+ return {id:i+1,g,s,p,n,j,reason,key:publicID(i+1),c};
+ });
+ data=x;rows=fresh;hist=x.history.map(([at,id,before,s],i)=>({at,id,before,s,note:x.events[i]})).reverse();
+}
+function routeCase(){
+ if(!data||!/^#(skenario|word)\//.test(location.hash))return;
+ const id=location.hash.split('/')[1],r=rows.find(r=>r.c.id===id||r.key===id);
+ if(r)openCase(r.id);else toast('ID skenario tidak ditemukan.');
 }
 async function load(){
- if(busy)return;
- busy=true;
+ if(busy)return;busy=true;
  try{
- const resp=await fetch('./status.json',{cache:'no-store'});
- if(!resp.ok)throw Error('Gagal memuat status');
- const x=await resp.json();validate(x);
- const alreadyLoaded=Boolean(source);const same=source&&JSON.stringify(source)===JSON.stringify(x);
- if(privateRows&& !confirm('Tutup laporan lokal dan tampilkan kembali ringkasan publik?'))return;
- privateRows=null;source=x;apply(x);
- $('waiting').hidden=true;draw();
- if(alreadyLoaded)toast(same?'Ringkasan publik sudah sesuai berkas terbaru.':'Ringkasan publik telah dimuat.');
- }catch(err){if(data)toast('Pembaruan gagal. Hasil sebelumnya masih ditampilkan.');else{$('waiting').innerHTML='Status QC belum dapat dimuat. <button class="small-link" data-load>Muat ulang</button>'}}
+ const resp=await fetch('./status.json',{cache:'no-store'});if(!resp.ok)throw Error();
+ const x=await resp.json();const prev=!!source;
+ apply(structuredClone(x));source=x;changed=false;
+ $('waiting').hidden=true;draw();routeCase();
+ if(prev)toast('Hasil publik terbaru sudah dimuat.');
+ }catch(err){if(data)toast('Pembaruan gagal. Hasil sebelumnya masih ditampilkan.');else $('waiting').innerHTML='Data QC tidak lengkap atau belum tersedia. <button class="small-link" data-load>Muat ulang</button>'}
  finally{busy=false}
 }
+
 function menu(on){document.body.classList.toggle('nav-open',on);document.querySelectorAll('[data-menu]').forEach(el=>el.setAttribute('aria-expanded',String(on)));if(on)$('sideNav').querySelector('a')?.focus()}
-function current(){const hash=location.hash.slice(1);return Object.hasOwn(views,hash)?hash:'dasbor'}
+function current(){const hash=location.hash.slice(1);return (hash.startsWith('skenario/')||hash.startsWith('word/'))?'daftar':Object.hasOwn(views,hash)?hash:'dasbor'}
 function reset(){page=1;sort=0;dir=1;focus=Math.max(0,viewFocus.indexOf(view));stat=({lulus:'0',gagal:'1',tertahan:'2'})[view]??'';mod=prio=term='';$('global').value=''}
 function go(v,filter='',search=''){
- if(view!==v)history.pushState(null,'','#'+v);
+ if($('detail').open)$('detail').close();if(location.hash!=='#'+v)history.pushState(null,'','#'+v);
  view=v;reset();mod=filter;term=search;draw();menu(false);window.scrollTo(0,0);
 }
 function drawNav(){
  const item=(key,pic,txt,n,color='',bk='')=>'<a class="nav" href="#'+key+'" '+(key===view?'aria-current="page"':'')+' style="'+(color?'--ico:'+color+';':'')+(bk?'--bk:'+bk:'')+'">'+ico(pic)+txt+(n!==undefined?'<span class="n '+(['gagal','tertahan'].includes(key)?'warn':'')+'">'+n+'</span>':'')+'</a>';
  const ext=(url,pic,txt)=>'<a class="nav" target="_blank" rel="noopener noreferrer" href="'+url+'">'+ico(pic)+txt+'</a>';
- $('sideNav').innerHTML='<h3>Pengujian</h3>'+item('dasbor','today','Dasbor QC')+item('daftar','list','Semua skenario',rows.length)+item('gagal','fail','Gagal',count(1),'#f7afbe','#982949')+item('tertahan','clock','Tertahan',count(2),'#ffdc8f','#904413')+item('retest','log','Histori retest',hist.length,'#b9e8dd','#00675c')+
+ $('sideNav').innerHTML='<h3>Pengujian</h3>'+item('dasbor','today','Dasbor QC')+item('daftar','list','Semua skenario',rows.length)+item('lulus','check','Lulus',count(0),'#87ebce','#00675c')+item('gagal','fail','Gagal',count(1),'#f7afbe','#982949')+item('tertahan','clock','Tertahan',count(2),'#ffdc8f','#904413')+item('retest','log','Histori retest',hist.length,'#b9e8dd','#00675c')+
  '<h3>Fokus QC</h3>'+item('ledger','reports','Ledger',rows.filter(r=>has(r,1)).length,'#fac0d1','#9c2851')+item('journal','journal','Journal',rows.filter(r=>has(r,2)).length,'#a1e6ce','#126149')+item('alasan','rules','Reason code',rows.filter(r=>has(r,3)).length,'#f5cc92','#914008')+
- '<h3>Dokumentasi</h3>'+item('sumber','approvals','Validasi sumber',undefined,'#c9b9ef','#5b4b9c')+ext(home+'/tree/main/deliverables/qc','lock','Laporan QC')+ext(docs,'lock','Dokumen ALK')+
+ '<h3>Dokumentasi</h3>'+item('sumber','approvals','Validasi sumber',undefined,'#c9b9ef','#5b4b9c')+'<button class="nav" data-word="0">'+ico('documents')+'Word 214 skenario</button>'+ext(docs,'lock','Dokumen ALK')+
  '<h3>Proyek</h3><a class="nav" href="../">'+ico('grid')+'Alk-Demo</a>'+ext(published,'documents','GitHub monitor');
  $('bottom').innerHTML=item('dasbor','today','Dasbor')+item('daftar','list','Skenario')+item('gagal','fail','Gagal',count(1))+item('retest','log','Retest')+'<button class="nav" data-menu aria-controls="side">'+ico('menu')+'Lainnya</button>';
  $('workspace').value=['dasbor','sumber','retest'].includes(view)?view:'daftar';
@@ -407,118 +471,266 @@ function chart(){
  return '<button class="bar" data-group="'+i+'" title="'+text+'" aria-label="'+text+'">'+[1,2,0].filter(s=>count(s,a)).map(s=>'<b class="'+['blue','rose','orange'][s]+'" style="--v:'+count(s,a)*100/top+'%"></b>').join('')+'</button>'}).join('')+'</div>'+
  '<div class="axis">'+labels.map((v,i)=>'<span title="'+modules[i]+'">'+v+'</span>').join('')+'</div>'+
  '<div class="legend"><span><b class="blue"></b>Lulus</span><span><b class="rose"></b>Gagal</span><span><b class="orange"></b>Tertahan</span><a href="#sumber">Acuan QC '+data.qc+'</a></div></section>'+
- '<section class="panel wait"><h2>'+ico('counts')+'Perlu perbaikan <span>'+jobs.length+' gagal</span></h2><div class="queue">'+(jobs.map(r=>'<button class="task" data-case="'+r.id+'"><b>'+r.key+'</b><span><strong>'+modules[r.g]+'</strong><small>Prioritas P'+r.p+' · '+r.n+' langkah uji</small></span>'+ico('next')+'</button>').join('')||'<p class="empty">Tidak ada skenario gagal.</p>')+'</div></section></div>'+
+ '<section class="panel wait"><h2>'+ico('counts')+'Perlu perbaikan <span>'+jobs.length+' gagal</span></h2><div class="queue">'+(jobs.map(r=>'<button class="task" data-case="'+r.id+'"><b>'+r.c.id+'</b><span><strong>'+names(r)+'</strong><small>'+r.key+' · P'+r.p+' · '+modules[r.g]+'</small></span>'+ico('next')+'</button>').join('')||'<p class="empty">Tidak ada skenario gagal.</p>')+'</div></section></div>'+
  '<section class="figures">'+statuses.map((label,i)=>'<button class="meter '+['good','bad','hold'][i]+'" data-go="'+['lulus','gagal','tertahan'][i]+'"><h2>'+ico(['check','fail','clock'][i])+label+'</h2><div class="between"><b>'+count(i)+'</b><span>'+pct(count(i),rows.length)+'</span></div><div class="track"><i style="width:'+(100*count(i)/rows.length)+'%"></i></div></button>').join('')+'</section>';
 }
 function select(id,first,values,active){
  return '<label class="select"><select id="'+id+'" aria-label="'+first+'"><option value="">'+first+'</option>'+values.map(([v,n])=>'<option value="'+v+'" '+(String(v)===active?'selected':'')+'>'+n+'</option>').join('')+'</select>'+ico('next')+'</label>';
 }
-function reportLinks(){
- const base=home+'/raw/refs/heads/main/deliverables/qc/'+data.qc+'/ALK_QC'+data.qc+'.';
- return '<div class="links" title="Laporan privat · Akses GitHub ALK diperlukan">'+external(base+'docx',ico('lock')+'Word')+external(base+'html','HTML')+'</div>';
+const fileFor=r=>'#word/'+r.c.id;
+const caseLink=r=>'#skenario/'+r.c.id;
+const absolute=r=>new URL(caseLink(r),location.href).href;
+function reportLinks(r){
+ return '<div class="links docs"><button data-word="'+r.id+'" title="Unduh Word '+r.c.id+'">'+ico('download')+'Word</button><a href="'+caseLink(r)+'" target="_blank" rel="noopener" title="Buka '+r.c.id+' di tab baru">HTML '+ico('next')+'</a></div>';
 }
 function listing(){
  const retest=view==='retest';
- return '<section class="panel" id="listing"><div class="bar-title"><h2>'+(retest?'Revisi laporan':view==='dasbor'||view==='daftar'?'Daftar skenario':views[view])+' <span class="tag" id="number"></span></h2>'+
+ return '<section class="panel" id="listing"><div class="bar-title"><h2>'+(retest?'Histori retest':view==='dasbor'||view==='daftar'?'Daftar skenario':views[view])+' <span class="tag" id="number"></span></h2>'+
  (retest?'<small>Waktu penyimpanan laporan · WIB</small>':'<div class="tabs">'+focuses.map((name,i)=>'<button data-focus="'+i+'" aria-pressed="'+(i===focus)+'">'+name+'</button>').join('')+'</div>')+'</div>'+
- '<div class="tools"><label class="search">'+ico('search')+'<input type="search" aria-label="Cari dalam daftar" id="query" placeholder="Cari skenario atau modul…" autocomplete="off" value="'+esc(term)+'"></label><div class="row">'+
+ '<div class="tools"><label class="search">'+ico('search')+'<input type="search" aria-label="Cari dalam daftar" id="query" placeholder="Cari nomor, judul, alasan, kode atau hasil…" autocomplete="off" value="'+esc(term)+'"></label><div class="row">'+
  (!['gagal','tertahan','lulus'].includes(view)?select('status','Semua status',statuses.map((n,i)=>[i,n]),stat):'')+select('mod','Semua modul',modules.map((n,i)=>[i,n]),mod)+select('priority','Semua prioritas',[['1','P1'],['2','P2'],['3','P3']],prio)+'</div></div><div id="table"></div></section>'
 }
 function draw(){
  if(!data)return;
  drawNav();
  document.title=views[view]+' · Alkemal Core';
- $('content').innerHTML='<div class="head"><div><h1>'+views[view]+'</h1><p>QC '+data.qc+' · Python &amp; PostgreSQL · '+(privateRows?'Pratinjau lokal':dateFmt(data.date))+'</p></div><div class="row"><button class="btn" id="refresh" data-load>'+ico('refresh')+(privateRows?'Tutup laporan lokal':'Muat ulang')+'</button>'+
+ $('content').innerHTML='<div class="head"><div><h1>'+views[view]+'</h1><p>QC '+data.qc+' · Python &amp; PostgreSQL · '+(changed?'Draf lokal':dateFmt(data.date))+'</p></div><div class="row">'+localButton()+'<button class="btn" id="refresh" data-load>'+ico('refresh')+(changed?'Buang draf':'Muat ulang')+'</button>'+
  (view!=='sumber'?'<button class="btn go" id="export">'+ico('download')+'Ekspor CSV</button>':'')+'</div></div>'+
- (privateRows?'<div class="panel note">Rincian dari berkas lokal hanya terlihat di tab ini. Ekspor CSV menggunakan nomor publik.</div>':'')+
- (view==='dasbor'?chart():'')+(view==='sumber'?validation():listing());
+ (changed?'<div class="panel note">Perubahan hanya terlihat di tab ini. <button class="small-link" id="json">Unduh status.json</button> untuk diterbitkan melalui GitHub. <a href="#sumber">Lihat petunjuk</a></div>':'')+
+ (view==='dasbor'?chart()+review():'')+(view==='sumber'?validation():listing());
  if(view!=='sumber')table();
 }
 function table(){
  const re=view==='retest',q=term.toLowerCase().trim();
  const model=re?hist.map(t=>({...rows[t.id-1],...t})):rows;
- visible=model.filter(r=>(mod===''||r.g===+mod)&&(stat===''||r.s===+stat)&&(prio===''||r.p===+prio)&&has(r,focus)&&(!q||[r.key,modules[r.g],labels[r.g],focusText(r),statuses[r.s],'P'+r.p,privateRows?.[r.id-1]?.id,privateRows?.[r.id-1]?.title].join(' ').toLowerCase().includes(q)));
- const val=r=>re?[r.at,r.id,modules[r.g],r.before,r.s]:[r.id,privateRows?privateRows[r.id-1].title:modules[r.g],focusText(r),r.p,r.n,r.j,r.s];
+ const searchable=r=>[r.key,r.c.id,r.c.title,modules[r.g],labels[r.g],focusText(r),statuses[r.s],'P'+r.p,r.c.refs,...r.c.codes,r.c.outcome.reason,r.c.outcome.action,r.c.outcome.accept,r.c.note,r.note,...r.c.steps.flat(),...r.c.gl.map(g=>g.ref)].join(' ').toLowerCase();
+ visible=model.filter(r=>(mod===''||r.g===+mod)&&(stat===''||r.s===+stat)&&(prio===''||r.p===+prio)&&has(r,focus)&&(!q||searchable(r).includes(q)||String(r.id)===q));
+ const val=r=>re?[r.at,r.id,r.before,r.s,r.note]:[r.id,r.c.title,r.s,r.c.outcome.reason,r.n];
  if(sort!==0||dir!==1)visible.sort((a,b)=>String(val(a)[sort]).localeCompare(String(val(b)[sort]),'id',{numeric:true})*dir);
- const max=Math.max(1,Math.ceil(visible.length/size));page=Math.min(max,Math.max(1,page));
- const start=(page-1)*size;
- $('number').textContent=visible.length;
- $('export').disabled=!visible.length;
- const heads=re?['Revisi','No. QC','Modul','Sebelum','Hasil']:['No. QC',privateRows?'Skenario':'Modul','Fokus','Prioritas','Langkah','Jurnal','Status','Dokumen'];
- const tr=r=>'<tr data-case="'+r.id+'">'+(re?'<td>'+dateFmt(r.at.slice(0,10))+'<br><small>'+r.at.slice(11)+'</small></td><td><button>'+r.key+'</button></td><td>'+modules[r.g]+'</td><td>'+tag(r.before)+'</td><td>'+tag(r.s)+'</td>':
- '<td><button>'+r.key+'</button></td><td>'+names(r)+(privateRows?'<br><small>'+esc(privateRows[r.id-1].id)+'</small>':'')+'</td><td>'+focusText(r)+'</td><td>P'+r.p+'</td><td>'+r.n+'<span class="mobileOnly"> langkah</span></td><td>'+r.j+'<span class="mobileOnly"> jurnal</span></td><td>'+tag(r.s)+'</td><td>'+reportLinks()+'</td>')+'</tr>';
- $('table').innerHTML='<div class="table-wrap"><table class="'+(re?'history':'cases')+'"><thead><tr>'+heads.map((name,i)=>'<th>'+(i===7?name:'<button data-sort="'+i+'">'+name+(sort===i?dir===1?' ▴':' ▾':'')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'+visible.slice(start,start+size).map(tr).join('')+'</tbody></table></div>'+
+ const max=Math.max(1,Math.ceil(visible.length/size));page=Math.min(max,Math.max(1,page));const start=(page-1)*size;
+ $('number').textContent=visible.length;$('export').disabled=!visible.length;
+ const heads=re?['Revisi · WIB','Skenario','Sebelum','Sesudah','Hasil retest','Dokumen']:['No. skenario','Nama skenario','Status','Hasil dan alasan','Pengujian','Dokumen'];
+ const num=r=>'<button data-case="'+r.id+'">'+r.c.id+'</button><small>'+r.key+'</small>';
+ const tr=r=>'<tr data-case="'+r.id+'">'+(re?'<td>'+dateFmt(r.at.slice(0,10))+'<small>'+r.at.slice(11)+' WIB</small></td><td>'+num(r)+'<b>'+names(r)+'</b></td><td>'+tag(r.before)+'</td><td>'+tag(r.s)+'</td><td class="result">'+esc(r.note)+'</td>':
+ '<td>'+num(r)+'</td><td><b>'+names(r)+'</b><small>'+(r.g===6?focusText(r):modules[r.g]+' · '+focusText(r))+'</small>'+(r.c.codes.length?'<small class="codes">'+esc(r.c.codes.join(' · '))+'</small>':'')+'</td><td>'+tag(r.s)+'<small>Prioritas P'+r.p+'</small></td><td class="result">'+esc(r.c.outcome.reason)+(r.s?'<small><strong>Berikutnya</strong> · '+esc(r.c.outcome.action)+'</small>':'')+'</td><td><button class="stepLink" data-case="'+r.id+'">'+r.n+' langkah</button><small>'+r.j+' jurnal</small></td>')+'<td>'+reportLinks(r)+'</td></tr>';
+
+ $('table').innerHTML='<div class="table-wrap"><table class="'+(re?'history':'cases')+'"><thead><tr>'+heads.map((name,i)=>'<th>'+(i===heads.length-1?name:'<button data-sort="'+i+'">'+name+(sort===i?dir===1?' ▴':' ▾':'')+'</button>')+'</th>').join('')+'</tr></thead><tbody>'+visible.slice(start,start+size).map(tr).join('')+'</tbody></table></div>'+
  (!visible.length?'<div class="empty">Tidak ada hasil yang sesuai. <button data-go="daftar" class="small-link">Lihat semua skenario</button></div>':'')+
  '<div class="pager"><span>'+(visible.length?start+1:0)+'–'+Math.min(visible.length,start+size)+' dari '+visible.length+'</span><div class="row"><label class="select"><select id="pageSize" aria-label="Jumlah per halaman">'+[10,25,50,214].map(n=>'<option value="'+n+'" '+(n===size?'selected':'')+'>'+(n===214?'Semua':n)+'</option>').join('')+'</select>'+ico('next')+'</label><button class="btn" data-page="-1" '+(page<=1?'disabled':'')+'>Sebelumnya</button><span>'+page+'/'+max+'</span><button class="btn" data-page="1" '+(page>=max?'disabled':'')+'>Berikutnya</button></div></div>';
 }
 
 function fact(k,v){return '<div class="fact"><span>'+k+'</span><b>'+v+'</b></div>'}
-function validation(){
- return '<div class="grid"><section class="panel info"><h2 class="subhead">Acuan hasil pengujian</h2><p>Ringkasan memuat hasil pengujian lokal. Laporan lengkap, langkah pengujian, dan catatan kegagalan berada di repositori ALK yang memerlukan akses GitHub.</p><div>'+
- fact('Acuan publik','QC '+source.qc+' · '+dateFmt(source.date))+fact('Skenario',rows.length)+fact('Langkah uji',fmt(tally('n')))+fact('Entri jurnal',fmt(tally('j')))+fact('Skenario Ledger',rows.filter(r=>has(r,1)).length)+fact('Skenario Journal',rows.filter(r=>has(r,2)).length)+fact('Skenario Reason code',rows.filter(r=>has(r,3)).length)+'</div>'+
- '<div class="links">'+external(docs,ico('lock')+'Folder docs')+external(home+'/blob/main/docs/Alkemal-Requirement-Specification-Draft-1.0.html','Draft 1.0')+'</div>'+reportLinks()+
- '<p>Nomor QC mengikuti urutan skenario dalam laporan. Satu skenario dapat mencakup beberapa fokus. Histori menampilkan perubahan status atau observasi antarversi QC 16.</p></section>'+
- '<section class="panel info"><h2 class="subhead">Bandingkan dengan laporan privat</h2><p>Unduh laporan HTML QC 16 dari GitHub ALK. Pilih berkas tersebut untuk mencocokkan hasil dan melihat ID, judul, serta langkah asli di tab ini. Berkas dibaca di memori peramban tanpa dikirim ke server.</p>'+
- '<label class="file btn">'+ico('documents')+'Pilih HTML QC 16<input id="report" type="file" accept=".html,.htm"></label>'+
- '<div class="note" id="compare" role="status">'+(privateRows?diffText():'Belum ada laporan lokal yang dipilih.')+'</div>'+
- (privateRows?'<div class="row"><button class="btn" data-go="daftar">Buka skenario</button><button class="btn" data-load>Tutup laporan</button></div>':'')+
- '<h3>Memperbarui angka publik</h3><p>Halaman ini membaca '+external(published+'/status.json','status.json')+' di Alk-Demo. Hanya perubahan yang diterbitkan ke GitHub yang terlihat oleh semua pengunjung. Tombol Muat ulang mengambil versi publik terbaru.</p>'+
- '<p>Untuk memperbarui hasil, gunakan keluaran angka dari perbandingan laporan, lalu ganti status.json di GitHub. Simpan laporan HTML dan dokumen asli di ALK privat.</p>'+
- (privateRows?'<button id="json" class="btn">'+ico('download')+'Unduh status.json</button>':'')+'</section></div>';
+function review(){
+ const open=rows.filter(r=>r.s),n=open.filter(r=>r.p===1).length;
+ return '<section class="panel review"><div class="bar-title"><h2>Evaluasi rilis</h2><button class="small-link" data-word="0">'+ico('download')+' Word 214 skenario</button></div>'+
+ '<p>'+(open.length?'<strong>Rekomendasi · Tunda persetujuan penuh.</strong> '+open.length+' skenario belum lulus, termasuk '+n+' prioritas P1.':'Semua skenario tercatat lulus. Periksa bukti dan kesesuaian lingkungan sebelum menyetujui rilis.')+'</p>'+
+ '<details><summary>Analisis penyebab dan pencegahan QC 16</summary><div class="analysis">'+
+ [['INB-22','Alur penghapusan','Stok akhir yang benar dapat menutupi persetujuan tambahan. Uji siapa yang dapat melakukan posting WO-DMG sebelum memeriksa jumlah dan nilai stok.'],
+ ['DG-05','Batas waktu','Transaksi selesai, tetapi waktu terlama mencapai 36,5 detik dengan batas 5 detik. Pisahkan waktu per proses dan ulangi pada beban yang sama untuk menemukan penyebabnya.'],
+ ['DG-07','Kamus data','Kecocokan tabel dan relasi tidak menjamin dokumentasi mutakhir. Bandingkan kamus dengan skema pada setiap migrasi dan periksa riwayat perubahan.']].map(([id,title,txt])=>'<article><a href="#skenario/'+id+'" target="_blank" rel="noopener">'+id+' · '+title+'</a><p>'+txt+'</p></article>').join('')+'</div><p><strong>Kontrol sebelum rilis</strong> — Catat keputusan bisnis, pemilik perbaikan, revisi aplikasi dan lingkungan uji. Ulangi kasus yang terdampak dan simpan hasil lama bersama bukti baru. Pisahkan bukti lokal dari validasi VPS dan Tally.</p></details></section>';
 }
-function diffText(){
- const different=rows.filter((r,i)=>r.s!==source.cases[i][1]).length;
- return '214 skenario diperiksa. '+(different?different+' status berbeda dari versi publik.':'Semua status cocok dengan versi publik.')+' Hasil lokal hanya tampil sampai tab ini dimuat ulang atau laporan ditutup.';
+function validation(){
+ const proofs=rows.flatMap(r=>r.c.proof),m=proofs.filter(p=>p.bytes).length;
+ return '<section class="panel info"><h2 class="subhead">Bukti HD milik penguji</h2><p>Unduhan Word publik mencakup rincian tertulis setiap langkah dan jurnal. Untuk menyertakan gambar, buka ALK-QC16-HD.docx asli dari perangkat Anda. File diperiksa di peramban dan digunakan hanya di tab ini.</p><div class="docbar">'+localButton()+'</div></section><div class="grid"><section class="panel info"><h2 class="subhead">Acuan dan cakupan</h2><p>Data sintetis lokal dari laporan Word dan HTML QC 16 yang sudah direvisi. Arsip awal mencatat 175 lulus. Pemeriksaan parsial QC 17 belum menggantikan penilaian lengkap 214 skenario ini.</p><div>'+
+ fact('Versi laporan',external(home+'/commit/'+data.revision,data.revision.slice(0,12)))+fact('Langkah uji',fmt(tally('n')))+fact('PNG cocok dalam Word HD',fmt(m)+' / '+fmt(proofs.length))+fact('Langkah tanpa PNG yang cocok',fmt(proofs.length-m))+fact('Jurnal',fmt(tally('j')))+fact('Baris jurnal',fmt(rows.reduce((t,r)=>t+r.c.gl.reduce((a,g)=>a+g.lines.length,0),0)))+fact('Fokus Ledger / Journal / Reason code',[1,2,3].map(i=>rows.filter(r=>has(r,i)).length).join(' / '))+'</div>'+
+ '<p>Satu skenario dapat memuat beberapa fokus. Nomor QC mengikuti urutan laporan. Riwayat mencakup perubahan hasil dan catatan retest, termasuk saat status tetap sama. Word dan gambar merujuk ke QC 16 pada 30 Desember 2026.</p>'+
+ '<div class="links">'+'<button class="small-link" data-word="0">Word 214 skenario</button>'+external('./status.json','Data publik')+'</div>'+
+ '<h3>Referensi ALK · akses GitHub</h3><div class="links">'+external(docs,ico('lock')+'Dokumen')+external(home+'/blob/main/docs/Alkemal-Requirement-Specification-Draft-1.0.html','Draft 1.0')+external(home+'/tree/main/deliverables/qc/16','Sumber QC 16')+'</div></section>'+
+ '<section class="panel info"><h2 class="subhead">Validasi berkas sumber</h2><p>Pilih berkas asli dari ALK untuk mencocokkan sidik SHA-256. Pemeriksaan berlangsung di peramban. Berkas tidak dikirim ke server.</p>'+
+ [['report','HTML QC 16'],['spec','Spesifikasi Draft 1.0']].map(([id,label])=>'<label class="file btn">'+ico('documents')+'Periksa '+label+'<input id="'+id+'" type="file" accept=".html,.htm"></label><div class="note" id="match-'+id+'" role="status">Belum diperiksa</div>').join('')+
+ '<h3>Memperbarui hasil</h3><p>Pilih skenario lalu buka <b>Catat retest</b>. Masukkan observasi, status, tindakan dan syarat lulus. Draf hanya ada di tab ini. Unduh status.json, periksa isinya, lalu unggah penggantinya ke '+external(published,'folder qc di Alk-Demo')+'. Gunakan data uji tanpa rahasia. Pilih Muat ulang setelah GitHub Pages selesai menerbitkan.</p>'+
+ '<p>Teks Word mengikuti hasil pada tampilan. Jika langkah atau bukti sumber berubah, perbarui data dan acuan Word HD bersama. Gambar yang ditampilkan selalu diperiksa terhadap sidik PNG yang tercatat.</p><button class="btn" id="json">'+ico('download')+'Unduh status.json</button></section></div>';
+}
+const money=v=>Number(v).toLocaleString('id-ID',{minimumFractionDigits:4,maximumFractionDigits:4});
+const line=(k,v)=>v?'<p><strong>'+k+'</strong> '+esc(v)+'</p>':'';
+function journals(c){
+ if(!c.gl.length)return '<p>Tidak ada jurnal yang tercatat untuk skenario ini.</p>';
+ return '<details class="entries"><summary>'+c.gl.length+' jurnal · Debit '+money(c.debit)+' · Kredit '+money(c.credit)+'</summary>'+
+ c.gl.map((g,i)=>'<h4>'+(i+1)+'. '+esc(g.ref)+' · '+esc(g.kind)+' · '+esc(g.date)+'</h4><table><thead><tr><th>Akun</th><th>Debit</th><th>Kredit</th></tr></thead><tbody>'+g.lines.map(([a,v,d])=>'<tr><td>'+esc(a)+(d?'<small>'+esc(d)+'</small>':'')+'</td><td>'+(v>0?money(v/10000):'—')+'</td><td>'+(v<0?money(-v/10000):'—')+'</td></tr>').join('')+'</tbody></table>').join('')+'</details>';
 }
 function openCase(id){
- const r=rows[id-1],pr=privateRows?.[id-1],past=hist.filter(t=>t.id===id);
- const d=$('detail');
- d.innerHTML='<header class="between"><h2 id="dialogTitle">'+r.key+' · '+modules[r.g]+'</h2><button class="close" data-close aria-label="Tutup">'+ico('close-x')+'</button></header><div class="body">'+
- (pr?'<h3>'+esc(pr.id)+' · '+esc(pr.title)+'</h3>':'')+
- '<div>'+fact('Status',tag(r.s))+fact('Prioritas','P'+r.p)+fact('Fokus',focusText(r))+fact('Langkah uji',r.n)+fact('Entri jurnal',r.j)+'</div>'+
- (pr?'<p>'+esc(pr.note)+'</p><details><summary>Langkah dan hasil uji</summary>'+pr.steps.map((s,i)=>'<div class="note" style="margin-top:9px"><b>Langkah '+(i+1)+'</b><p>'+esc(s.action)+'</p><p><b>Harapan</b> '+esc(s.expected)+'</p><p><b>Observasi</b> '+esc(s.obs?.action)+'</p></div>').join('')+'</details>':
- '<p>Nomor publik mengikuti urutan laporan. Buka <button data-go="sumber" class="small-link">Validasi sumber</button> untuk mencocokkan ID dan langkah asli dengan laporan privat di peramban.</p>')+
- (past.length?'<h3>Histori laporan</h3><div>'+past.map(t=>fact(dateFmt(t.at.slice(0,10))+' · '+t.at.slice(11)+' WIB',statuses[t.before]+' / '+statuses[t.s])).join('')+'</div>':'')+
- '<h3>Dokumentasi privat</h3>'+reportLinks()+'<small>Akses GitHub ALK diperlukan.</small></div>';
- d.showModal();
+ const r=rows[id-1],c=r.c,past=hist.filter(t=>t.id===id),o=c.outcome;
+ const d=$('detail');dispose();
+ const proof=(p,i)=>p.notice?'<div class="warntext">'+esc(p.notice)+'</div>':!localHD?'<small>'+esc(p.file)+' · '+p.w+' × '+p.h+' · '+esc(p.when)+' · SHA-256 '+p.sha.slice(0,12)+' · Word HD</small>':'<button data-png="'+i+'" data-id="'+id+'" class="imagebtn">'+ico('reports')+'Lihat PNG asli · '+p.w+' × '+p.h+'</button>';
+ d.innerHTML='<header class="between"><h2 id="dialogTitle">'+c.id+' · '+r.key+' '+tag(r.s)+'</h2><button class="close" data-close aria-label="Tutup">'+ico('close-x')+'</button></header><div class="body">'+
+ '<div><h2>'+names(r)+'</h2><p>'+[modules[r.g],'P'+r.p,r.g===6?focusText(r).replace(/^Ledger,? ?/,''):focusText(r),esc(c.refs),r.n+' langkah',r.j+' jurnal'].filter(Boolean).join(' · ')+'</p></div>'+
+ '<div class="docbar"><button class="btn" data-word="'+id+'">'+ico('download')+(localHD?'Word dengan gambar':'Unduh Word')+'</button>'+localButton()+'<button class="btn" data-copy="'+r.id+'">Salin tautan</button><button class="btn" id="csvCase" data-id="'+r.id+'">CSV langkah</button></div>'+
+ '<p id="hdmsg">'+(localHD?'Bukti HD tersedia di tab ini.':'Word publik berisi hasil dan jurnal. Pilih ALK-QC16-HD.docx dari perangkat untuk menambahkan gambar asli. Berkas tetap di perangkat.')+'</p><section class="finding f'+r.s+'"><h3>'+['Mengapa lulus?','Mengapa gagal?','Mengapa tertahan?'][r.s]+'</h3><p>'+esc(o.reason)+'</p>'+line(c.retested?'Tindakan':'Usulan perbaikan',o.action)+line('Syarat lulus uji ulang',o.accept)+'</section>'+
+ (c.retested?'<p class="warntext">Status terbaru berasal dari retest. Rincian langkah, jurnal dan Word di bawah merekam QC 16 awal.</p>':'')+
+ (past.length?'<details class="events"><summary>Histori retest · '+past.length+'</summary>'+past.map(t=>'<article><b>'+dateFmt(t.at.slice(0,10))+' · '+t.at.slice(11)+' WIB · '+statuses[t.before]+' → '+statuses[t.s]+'</b><p>'+esc(t.note)+'</p></article>').join('')+'</details>':'')+
+ editor(r)+
+ '<h3>Pengujian QC 16</h3><div class="context">'+line('Status QC 15 → QC 16',c.previous+' → '+c.baseline)+line('Pelaksana',c.role)+line('Persiapan',c.prep)+line('Kode alasan',c.codes.join(', '))+line('Catatan penguji',c.note)+'</div>'+
+ journals(c)+(c.checks.length?'<details><summary>Pemeriksaan pendukung</summary>'+c.checks.map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+
+ '<h3>Langkah dan hasil aktual</h3><p>Untuk uji API, layar yang sama dapat muncul berulang. Hasil tertulis mencatat respons atau saldo yang tersedia pada langkah tersebut.</p>'+
+ c.steps.map(([a,e,v],i)=>'<article class="step"><h4>Langkah '+(i+1)+' · '+esc(c.proof[i].mode)+'</h4><p>'+esc(a)+'</p>'+line('Harapan',e)+line('Hasil aktual',v)+'<div class="shot">'+proof(c.proof[i],i)+'</div></article>').join('')+'</div>';
+ if(!d.open)d.showModal();d.scrollTop=0;
 }
+let cache=null,urls=[];
+function dispose(){cache=null;urls.forEach(u=>URL.revokeObjectURL(u));urls=[]}
+async function sha256(b){const a=await crypto.subtle.digest('SHA-256',b);return Array.from(new Uint8Array(a),v=>v.toString(16).padStart(2,'0')).join('')}
+async function picture(b){
+ const r=rows[+b.dataset.id-1],m=r.c.proof[+b.dataset.png],slot=b.parentNode;
+ b.disabled=true;b.textContent='Memeriksa PNG…';
+ try{
+ const pixels=await original(m);
+ if(!slot.isConnected)return;
+ const u=URL.createObjectURL(new Blob([pixels],{type:'image/png'}));urls.push(u);
+ slot.innerHTML='<figure><figcaption><button class="small-link" data-zoom>Perbesar / sesuaikan</button> · <a href="'+u+'" download="'+esc(m.file)+'">Unduh PNG</a> · '+m.w+' × '+m.h+' · '+esc(m.when)+' · SHA-256 cocok</figcaption><div><button data-zoom aria-label="Perbesar gambar"><img src="'+u+'" alt="Bukti '+esc(m.file)+'"></button></div></figure>';
+ }catch{cache=null;b.disabled=false;b.textContent='Coba muat PNG lagi';slot.insertAdjacentHTML('beforeend','<p>PNG belum bisa diverifikasi di peramban ini. Buka gambar di Word HD lokal.</p>')}
+}
+
+let localHD=null;
+function localButton(){
+ return '<label class="btn file">'+ico('documents')+(localHD?'Ganti Word HD':'Buka Word HD')+'<input type="file" accept=".docx" data-local aria-label="Pilih ALK-QC16-HD.docx"></label>'+(localHD?'<button class="btn" data-eject>Lepas HD</button>':'');
+}
+async function readLocal(file){
+ if(!file)return;
+ const id=$('detail').open?Number($('csvCase').dataset.id):null;
+ try{
+ if(file.size!==data.wordLength||await sha256(await file.arrayBuffer())!==data.wordHash)throw Error();
+ localHD=file;draw();if(id&&$('detail').open)openCase(id);tellHD('Word HD cocok. Gambar tersedia di tab ini.');
+ }catch{tellHD('Berkas tidak cocok. Pilih ALK-QC16-HD.docx asli tanpa menyimpan ulang.')}
+}
+function tellHD(t){if($('detail').open)$('hdmsg').textContent=t;else toast(t)}
+async function original(p){
+ if(!localHD||!p.bytes)throw Error('Bukti HD belum tersedia.');
+ const part=localHD.slice(p.offset,p.offset+p.bytes);
+ const img=await new Response(part.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+ if(await sha256(img)!==p.sha)throw Error('PNG tidak cocok dengan sidik sumber.');
+ return new Uint8Array(img)
+}
+const crcTable=Array.from({length:256},(_,x)=>{for(let j=0;j<8;j++)x=x&1?0xedb88320^(x>>>1):x>>>1;return x>>>0});
+function wordZip(entries){
+ const text=new TextEncoder(),local=[],central=[];let pos=0,cd=0;
+ function block(n){const a=new Uint8Array(n),v=new DataView(a.buffer);return {a,u:(p,x)=>v.setUint16(p,x,true),w:(p,x)=>v.setUint32(p,x,true)}}
+ for(const [name,content] of entries){
+ const nm=text.encode(name),b=typeof content==='string'?text.encode(content):content;
+ let c=0xffffffff;for(const x of b)c=crcTable[(c^x)&255]^(c>>>8);c=(c^0xffffffff)>>>0;
+ const h=block(30),dir=block(46);h.w(0,0x04034b50);h.u(4,20);h.u(6,2048);h.u(12,0x5d9e);h.w(14,c);h.w(18,b.length);h.w(22,b.length);h.u(26,nm.length);
+ dir.w(0,0x02014b50);dir.u(4,20);dir.a.set(h.a.slice(4),6);dir.w(42,pos);
+ local.push(h.a,nm,b);central.push(dir.a,nm);pos+=30+nm.length+b.length;cd+=46+nm.length;
+ }
+ const end=block(22);end.w(0,0x06054b50);end.u(8,entries.length);end.u(10,entries.length);end.w(12,cd);end.w(16,pos);
+ return new Blob([...local,...central,end.a],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+async function createWord(set,includeProof){
+ const ns='http://schemas.openxmlformats.org/',rel=ns+'officeDocument/2006/relationships',pw=ns+'wordprocessingml/2006/main',dm=ns+'drawingml/2006/';
+ const entries=[],pics=new Map(),links=[],contents=[];
+ const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const rr=t=>xml+'<Relationships xmlns="'+ns+'package/2006/relationships">'+t+'</Relationships>';
+ const r=(s,sz=23,col='152D51',bold=false)=>'<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'+(bold?'<w:b/>':'')+'<w:color w:val="'+col+'"/><w:sz w:val="'+sz+'"/></w:rPr><w:t xml:space="preserve">'+esc(s)+'</w:t></w:r>';
+ const para=(runs,br=false,h=0)=>'<w:p><w:pPr>'+(h?'<w:pStyle w:val="Heading'+h+'"/><w:keepNext/>':'')+(br?'<w:pageBreakBefore/>':'')+'<w:spacing w:before="'+(h?130:0)+'" w:after="110"/>'+(h?'<w:outlineLvl w:val="'+(h-1)+'"/>':'')+'</w:pPr>'+runs+'</w:p>';
+ const field=(k,t)=>t?para(r(k+'    ',22,'00645E',true)+r(t)):'';let picNo=0;
+ async function proof(p,step){
+ if(p.notice)return para(r(p.notice,20,'864608'));
+ if(!includeProof)return para(r(p.file+'    /    '+p.w+' × '+p.h+' piksel    /    '+p.when+'    /    SHA-256 '+p.sha.slice(0,12)+'    /    Bukti asli di Word HD pemilik.',19,'46596F'));
+ if(!pics.has(p.sha)){
+ const id=pics.size+1,pth='media/bukti'+id+'.png';entries.push(['word/'+pth,await original(p)]);pics.set(p.sha,id);
+ links.push('<Relationship Id="img'+id+'" Type="'+rel+'/image" Target="'+pth+'"/>');
+ }
+ const id=pics.get(p.sha),ratio=p.h/p.w,parts=Math.ceil(ratio/.73),cx=11887200;
+ let out=para(r(p.file+'     /     '+p.w+' × '+p.h+' piksel     /     '+p.when+'     /     SHA-256 '+p.sha.slice(0,12),21,'46596F'));
+ for(let i=0;i<parts;i++){
+ let top=Math.max(0,i/parts-.01/ratio),bottom=(i+1)/parts,cy=Math.round(cx*ratio*(bottom-top));
+ if(i)out+=para(r(step+'   /   Lanjutan gambar '+(i+1)+' dari '+parts,27,'143A66',true),true);
+ const ext=' cx="'+cx+'" cy="'+cy+'"';
+ out+='<w:p><w:r><w:drawing><wp:inline><wp:extent'+ext+'/><wp:docPr id="'+(++picNo)+'" name="'+esc(p.file)+'"/><a:graphic><a:graphicData uri="'+dm+'picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+picNo+'" name="'+esc(p.file)+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="img'+id+'"/><a:srcRect t="'+Math.round(top*100000)+'" b="'+Math.round((1-bottom)*100000)+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext'+ext+'/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+ }
+ return out
+ }
+ if(set.length>1){
+ contents.push(para(r('ALKEMAL     /     PYTHON & POSTGRESQL     /     '+dateFmt(data.date),23,'00645E',true)),para(r('Laporan hasil QC '+data.qc,47,'122C58',true),false,1),para(r(set.length+' skenario     /     '+count(0,set)+' lulus     /     '+count(1,set)+' gagal     /     '+count(2,set)+' tertahan',25,'00645E',true)),para(r('Hasil pengujian lokal dengan data sintetis. Status setiap kasus mengikuti laporan dan catatan uji ulang terakhir. Buka panel Navigasi di Word untuk mencari ID skenario.')),para(r('Skenario yang gagal',30,'982A41',true),false,2));
+ for(const t of set.filter(a=>a.s===1))contents.push(field(t.c.id,t.c.outcome.reason),field('Usulan tindakan',t.c.outcome.action));
+ if(!count(1,set))contents.push(para(r('Tidak ada skenario yang berstatus gagal.')));
+ contents.push(para(r('Cakupan bukti',30,'112E56',true),false,2),para(r('Langkah, jurnal dan sidik gambar merujuk ke QC 16 pada 30 Desember 2026. Retest berikutnya tercantum pada histori. Untuk menampilkan gambar, pemilik laporan dapat membuka Word HD melalui monitor di peramban.')));
+ }
+ for(const [idx,t] of set.entries()){
+ const c=t.c,o=c.outcome;
+ contents.push(para(r(c.id+'    '+c.title,36,'122C58',true),idx>0||set.length>1,1),para(r(t.key+'   /   '+statuses[t.s].toUpperCase()+'   /   P'+t.p+'   /   '+modules[t.g]+'   /   '+t.n+' langkah   /   '+t.j+' jurnal',23,['00645E','A42948','874508'][t.s],true)));
+ contents.push(field('Hasil dan alasan',o.reason),field('Tindakan',o.action),field('Syarat lulus uji ulang',o.accept),field('Fokus',focusText(t)),field('Kode alasan',c.codes.join(', ')),field('Acuan',c.refs),field('Pelaksana',c.role),field('Persiapan',c.prep),field('Catatan QC 16',c.note));
+ for(const h of hist.filter(h=>h.id===t.id))contents.push(field('Retest '+h.at.replace('T',' ')+' WIB  ·  '+statuses[h.before]+' → '+statuses[h.s],h.note));
+ if(c.gl.length)contents.push(field('Total jurnal QC 16','Debit '+money(c.debit)+'    /    Kredit '+money(c.credit)));
+ for(const [i,[a,e,v]] of c.steps.entries()){
+ const title=c.id+'   /   Langkah '+(i+1)+' dari '+t.n+'   /   '+c.proof[i].mode;
+ contents.push(para(r(title,25,'194A84',true),includeProof,2),field('Pengujian',a),field('Harapan',e),field('Hasil aktual',v),await proof(c.proof[i],title));
+ }
+ if(c.gl.length){
+ contents.push(para(r(c.id+'   /   Rincian jurnal QC 16',28,'122C58',true),includeProof,2));
+ for(const [i,g] of c.gl.entries()){
+ contents.push(para(r((i+1)+'.   '+g.date+'     /     '+g.ref+'     /     '+g.kind,22,'00645E',true)));
+ for(const [a,v,desc] of g.lines)contents.push(para(r((v>=0?'Debit    ':'Kredit   ')+money(Math.abs(v)/10000)+'      '+a+(desc?'    ·    '+desc:''),21)));
+ }}
+ }
+ const [w,h]=includeProof?[20880,22752]:[11906,16838];
+ const documentXml=xml+'<w:document xmlns:w="'+pw+'" xmlns:r="'+rel+'" xmlns:a="'+dm+'main" xmlns:wp="'+dm+'wordprocessingDrawing" xmlns:pic="'+dm+'picture"><w:body>'+contents.join('')+'<w:sectPr><w:pgSz w:w="'+w+'" w:h="'+h+'"/><w:pgMar w:top="1120" w:right="1008" w:bottom="1120" w:left="1008" w:header="500" w:footer="500" w:gutter="0"/></w:sectPr></w:body></w:document>';
+ const types=xml+'<Types xmlns="'+ns+'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'+['document','styles','settings'].map((k,i)=>'<Override PartName="/word/'+k+'.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.'+(i?k:'document.main')+'+xml"/>').join('')+'</Types>';
+ const styles=xml+'<w:styles xmlns:w="'+pw+'"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2].map(i=>'<w:style w:type="paragraph" w:styleId="Heading'+i+'"><w:name w:val="heading '+i+'"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:outlineLvl w:val="'+(i-1)+'"/></w:pPr></w:style>').join('')+'</w:styles>';
+ entries.push(['[Content_Types].xml',types],['_rels/.rels',rr('<Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="word/document.xml"/>')],['word/document.xml',documentXml],['word/styles.xml',styles],['word/settings.xml',xml+'<w:settings xmlns:w="'+pw+'"><w:zoom w:val="bestFit"/><w:doNotAutoCompressPictures/></w:settings>'],['word/_rels/document.xml.rels',rr(links.join('')+['styles','settings'].map(k=>'<Relationship Id="'+k+'" Type="'+rel+'/'+k+'" Target="'+k+'.xml"/>').join(''))]);
+ return wordZip(entries)
+}
+async function exportWord(b){
+ const n=+b.dataset.word,hd=Boolean(localHD),s=b.innerHTML;b.disabled=true;b.textContent='Menyiapkan…';
+ try{
+ const blob=await createWord(n?[rows[n-1]]:rows,hd);
+ download(blob,(n?rows[n-1].c.id:'ALK')+'-QC16'+(hd?'-HD':'')+'.docx',blob.type)
+ }catch{tellHD('Word belum berhasil dibuat. Periksa Word HD lokal atau lepaskan berkas untuk mengunduh laporan teks.')}
+ finally{b.innerHTML=s;b.disabled=false}
+}
+
 function download(text,name,mime){
  const url=URL.createObjectURL(new Blob([text],{type:mime})),link=document.createElement('a');link.href=url;link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(url),1500);
 }
+function csvOut(list,name){
+ const safe=v=>{let s=String(v??'');if(/^[\s]*[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+ download('\ufeff'+list.map(row=>row.map(safe).join(',')).join('\r\n'),name+'.csv','text/csv;charset=utf-8');
+}
 function csv(){
- const re=view==='retest',out=[re?['Waktu WIB','Nomor publik','Modul','Sebelum','Hasil']:['Nomor publik','Modul','Fokus','Prioritas','Langkah','Jurnal','Status']];
- for(const r of visible)out.push(re?[r.at,r.key,modules[r.g],statuses[r.before],statuses[r.s]]:[r.key,modules[r.g],focusText(r),'P'+r.p,r.n,r.j,statuses[r.s]]);
- download('\ufeff'+out.map(a=>a.map(v=>'"'+v+'"').join(',')).join('\r\n'),'Monitor-QC-'+view+'.csv','text/csv;charset=utf-8');
+ const re=view==='retest';
+ const out=[['Nomor QC','ID skenario','Skenario','Modul','Prioritas','Fokus','Kode alasan',...(re?['Waktu WIB','Sebelum','Sesudah','Catatan retest']:['Status','Hasil dan alasan','Tindakan','Syarat lulus','Langkah','Jurnal','Debit','Kredit']),'Word QC 16','HTML']];
+ for(const r of visible){
+ const c=r.c;out.push([r.key,c.id,c.title,modules[r.g],'P'+r.p,focusText(r),c.codes.join(', '),...(re?[r.at,statuses[r.before],statuses[r.s],r.note]:[statuses[r.s],c.outcome.reason,c.outcome.action,c.outcome.accept,r.n,r.j,c.debit,c.credit]),new URL(fileFor(r),location.href).href,absolute(r)])}
+ csvOut(out,'Hasil-QC-'+view);
 }
-async function compare(file){
+function exportSteps(id){
+ const r=rows[id-1],c=r.c;
+ csvOut([['Skenario','Judul','Status QC 16','Langkah','Pengujian','Harapan','Hasil aktual','PNG','SHA-256'],...c.steps.map((s,i)=>[c.id,c.title,c.baseline,i+1,...s,c.proof[i].notice||c.proof[i].file,c.proof[i].sha])],c.id+'-QC16')
+}
+function editor(r){
+ return '<details class="editor"><summary>Catat retest</summary><form id="edit" data-id="'+r.id+'"><p>Masukkan hasil yang sudah diperiksa. Simpan draf di tab ini. Unduh status.json sebelum menutup tab.</p><label>Status baru<select name="state">'+statuses.map((s,i)=>'<option value="'+i+'" '+(i===r.s?'selected':'')+'>'+s+'</option>').join('')+'</select></label>'+
+ [['reason','Hasil aktual dan alasan status'],['action','Tindakan perbaikan'],['accept','Syarat lulus jika belum selesai']].map(([k,l])=>'<label>'+l+'<textarea rows="2" maxlength="1200" name="'+k+'" '+(k==='reason'?'required':'')+'></textarea></label>').join('')+'<div id="editAlert" role="alert"></div><button class="btn" type="submit">Simpan draf retest</button></form></details>';
+}
+document.addEventListener('submit',e=>{
+ if(e.target.id!=='edit')return;e.preventDefault();
+ const id=+e.target.dataset.id,r=rows[id-1],f=new FormData(e.target),s=Number(f.get('state'));
+ const o=Object.fromEntries(['reason','action','accept'].map(k=>[k,f.get(k).trim()]));
+ if(!o.reason||(s&&(!o.action||!o.accept))){$('editAlert').textContent='Isi alasan. Skenario gagal atau tertahan juga memerlukan tindakan dan syarat lulus.';return}
+ const now=new Date(Date.now()+7*3600000).toISOString().slice(0,16);
+ const x=structuredClone(data);x.date=now.slice(0,10);
+ x.history.push([now,id,r.s,s]);x.events.push([o.reason,o.action?'Tindakan — '+o.action:'',o.accept?'Syarat lulus — '+o.accept:''].filter(Boolean).join(' '));
+ x.cases[id-1][1]=s;Object.assign(x.details[id-1],{status:['Lulus','Gagal','Tahan'][s],outcome:o,retested:true});
+ apply(x);changed=true;$('detail').close();draw();toast('Retest dicatat di draf. Unduh status.json untuk menyimpan perubahan.');
+});
+async function compare(file,id){
  if(!file)return;
+ const label=$('match-'+id);
  try{
- if(file.size>32000000)throw Error();
- const text=await file.text(),line=text.split(/\r?\n/).find(l=>l.startsWith('const DATA='));
- if(!line)throw Error();
- const payload=JSON.parse(line.slice(line.indexOf('{'),line.lastIndexOf('}')+1));
- const entries=Object.entries(payload.cases);
- if(entries.length!==214||payload.summary?.cases!==214||payload.summary.steps!==1058)throw Error();
- const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(entries.map(pair=>pair[0]).join('|')));
- if(Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')!=='69a638e53e8643a486703e6a2b2b2d7e1647c16e0ed19b73c6221757840f1f62')throw Error();
- const temp=JSON.parse(JSON.stringify(source)),local=[];
- const latest=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date()).replace(' ','T');
- if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(latest))throw Error();
- for(let i=0;i<entries.length;i++){
- const [key,c]=entries[i],a=temp.cases[i],status=['Lulus','Gagal','Tahan'].indexOf(c.status);
- if(!/^[A-Z]{1,5}-?\d{2}$/.test(key)||typeof c.title!=='string'||status<0||!Array.isArray(c.steps)||c.steps.length!==a[3]||!Array.isArray(c.gl)||c.priority!=='P'+a[2])throw Error();
- if(a[1]!==status)temp.history.push([latest,i+1,a[1],status]);
- a[1]=status;a[4]=c.gl.length;
- local.push({id:key,title:c.title,note:c.note||'',steps:c.steps});
+ if(file.size>64000000)throw Error();
+ const bytes=await file.arrayBuffer(),hash=await sha256(bytes);
+ const same=hash===(id==='report'?data.reportHash:data.specHash);
+ let result=same?'SHA-256 cocok dengan acuan QC 16.':'Sidik berkas berbeda dari acuan. Periksa revisi sebelum menerbitkan.';
+ if(id==='report'){
+ const s=new TextDecoder().decode(bytes).split(/\r?\n/).find(l=>l.startsWith('const DATA='));
+ if(!s)throw Error();
+ const list=JSON.parse(s.slice(s.indexOf('{'),s.lastIndexOf('}')+1)).cases;
+ if(Object.keys(list).length!==214||rows.some(r=>!Object.hasOwn(list,r.c.id)))throw Error();
+ const diff=rows.filter(r=>list[r.c.id].status!==r.c.status),step=rows.filter(r=>list[r.c.id].steps.length!==r.n||list[r.c.id].gl.length!==r.j);
+ result+=' '+(rows.length-diff.length)+' dari 214 status cocok dengan tampilan ini.'+(diff.length?' Berbeda pada '+diff.map(r=>r.c.id).join(', ')+'.':'')+(step.length?' Jumlah langkah atau jurnal berbeda di '+step.length+' skenario.':' Jumlah langkah dan jurnal cocok.');
  }
- if(temp.cases.some((r,i)=>r[1]!==source.cases[i][1]||r[4]!==source.cases[i][4]))temp.date=latest.slice(0,10);
- validate(temp);apply(temp);privateRows=local;draw();toast('Laporan diperiksa di tab ini.');
- }catch{if($('compare'))$('compare').textContent='Berkas tidak cocok dengan format 214 skenario QC 16. Pilih laporan HTML asli.'}
+ label.textContent=result;
+ }catch{label.textContent='Berkas tidak cocok atau tidak dapat dibaca. Pilih HTML asli dari ALK.'}
 }
-function clearPrivate(){
- if(!privateRows)return;
- privateRows=null;apply(source);$('detail').innerHTML='';reset();draw()
-}
+
+
 function search(v){
  if(!data)return;
  if(view==='daftar') window.scrollTo(0,0);
@@ -527,33 +739,39 @@ function search(v){
 }
 $('global').addEventListener('input',e=>search(e.target.value));
 $('workspace').addEventListener('change',e=>{if(e.target.value==='demo')location.href='../';else go(e.target.value)});
-window.addEventListener('popstate',()=>{if($('detail').open)$('detail').close();view=current();reset();draw();menu(false)});
-window.addEventListener('pagehide',()=>{if($('detail').open)$('detail').close();clearPrivate()});
+window.addEventListener('popstate',()=>{if($('detail').open)$('detail').close();view=current();reset();draw();menu(false);routeCase()});
+window.addEventListener('beforeunload',e=>{if(changed){e.preventDefault();e.returnValue=''}});
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape')menu(false);
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&!$('detail').open){e.preventDefault();menu(false);$('global').focus();$('global').select()}
 });
 document.addEventListener('input',e=>{if(e.target.id==='query'){term=e.target.value;page=1;table();$('global').value=''}});
 document.addEventListener('change',e=>{
+ if(e.target.hasAttribute('data-local')){readLocal(e.target.files[0]);return}
  const v=e.target.value;
  switch(e.target.id){
  case 'mod':mod=v;break;
  case 'priority':prio=v;break;
  case 'status':stat=v;break;
  case 'pageSize':size=+v;break;
- case 'report':compare(e.target.files[0]);return;
+ case 'report':case 'spec':compare(e.target.files[0],e.target.id);return;
  default:return;
  }
  page=1;table();
 });
 document.addEventListener('click',e=>{
  const a=e.target.closest('a');
- if(a){if(a.getAttribute('href').startsWith('#')){e.preventDefault();go(a.hash.slice(1))}return}
+ if(a){if(a.getAttribute('target')||a.hasAttribute('download'))return;if(a.getAttribute('href').startsWith('#')){e.preventDefault();go(a.hash.slice(1))}return}
  const b=e.target.closest('button,[data-case]');
  if(!b)return;
  const d=b.dataset;
  if('menu'in d){menu(!document.body.classList.contains('nav-open'));return}
- if('load'in d){if(privateRows)clearPrivate();else load();return}
+ if('load'in d){if(changed){if(confirm('Buang perubahan lokal dan kembali ke terbitan GitHub?')){changed=false;apply(structuredClone(source));draw()}}else load();return}
+ if('word'in d){exportWord(b);return}
+ if('eject'in d){const id=$('detail').open?Number($('csvCase').dataset.id):null;localHD=null;dispose();draw();if(id)openCase(id);return}
+ if('png'in d){picture(b);return}
+ if('zoom'in d){b.closest('figure').classList.toggle('zoom');return}
+ if('copy'in d){navigator.clipboard.writeText(absolute(rows[+d.copy-1])).then(()=>b.textContent='Tautan disalin').catch(()=>prompt('Salin tautan',absolute(rows[+d.copy-1])));return}
  if('go'in d){if($('detail').open)$('detail').close();go(d.go);return}
  if('close'in d){$('detail').close();return}
  if('group'in d){go('daftar',d.group);return}
@@ -564,12 +782,12 @@ document.addEventListener('click',e=>{
  }
  if('sort'in d){if(sort===+d.sort)dir*=-1;else{sort=+d.sort;dir=1}page=1;table();return}
  if('page'in d){page+=+d.page;table();$('listing').scrollIntoView({block:'start'});return}
- if(b.id==='export'){csv();return}
+ if(b.id==='csvCase'){exportSteps(+d.id);return}if(b.id==='export'){csv();return}
  if(b.id==='json'){validate(data);download(JSON.stringify(data,null,0).replaceAll('],[','],\n[')+'\n','status.json','application/json');return}
  const tr=e.target.closest('[data-case]');
  if(tr)openCase(+tr.dataset.case);
 });
-$('detail').addEventListener('close',()=>{$('detail').innerHTML=''});
+$('detail').addEventListener('close',()=>{if($('detail').open)return;dispose();$('detail').innerHTML='';if(/^#(skenario|word)\//.test(location.hash))history.replaceState(null,'','#'+view)});
 view=current();reset();load();
 </script>
 </body>
