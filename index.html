@@ -290,6 +290,10 @@ kbd{font:500 12px var(--sans);color:var(--soft);padding:2px 7px;border-radius:7p
 .toolbar{margin-bottom:18px}.toolbar .tabs{margin:0}.toolbar .tabs .i{width:17px;height:17px;margin-right:7px}.toolbar label.row{font-size:15px;color:var(--ink)}.toolbar input[type=date]{width:auto;margin:0}.panel.toolbar{margin-bottom:18px;padding-block:16px}.panel.toolbar>label.row{margin:0;flex-wrap:nowrap;white-space:nowrap}
 
 /* journal */
+.journalFind{align-items:end;gap:8px;margin:0 0 10px;flex-wrap:wrap}
+.journalFind label{flex:1 1 200px;min-width:0}
+.journalFind label input{width:100%;margin:0}
+.journalFind a{align-self:center}
 .panel.entry{padding:18px 22px}.panel.entry table{margin-top:8px}.panel.entry td{padding:8px 10px}.panel.entry td.cr{padding-left:30px}.impact{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.impact span{padding:4px 12px;border-radius:980px;background:var(--sunk);font-size:13.5px;color:var(--soft)}.impact b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
 
 .books{margin-bottom:18px}.books>summary{padding:12px 18px;border-radius:14px;background:var(--panel);box-shadow:var(--shade)}.books[open]>summary{margin-bottom:12px}
@@ -664,6 +668,8 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
   .financeLedger>.panel>.scroll>table>tbody>tr>td{padding-block:6px;vertical-align:middle}
   .financeLedger .ledgerDescription,.financeLedger .ledgerReason{white-space:normal;overflow-wrap:anywhere;min-width:105px}
   .financeLedger .ledgerDescription{min-width:162px}
+  .financeLedger .accountName{min-width:190px;max-width:265px;white-space:normal}
+  .financeLedger .accountName a{font-variant-numeric:tabular-nums}
   .financeLedger td:nth-child(3){min-width:110px}
   .financeLedger td .paymentSource,.financeLedger td details{margin:0}
   .financeLedger .ledgerDescription>small{margin-right:6px}
@@ -6901,6 +6907,21 @@ const ACCOUNTS = {
   free_goods: ['Samples and Free Goods', 'expense', 'Given away without a sale: marketing'], write_offs: ['Stock Written Off', 'expense', 'Damaged, expired, destroyed'], count_differences: ['Stock Count Differences', 'expense', 'Found or missing at the count'],
   stock_writedown: ['Stock Write-down', 'expense', 'Change of the provision this month'], bad_debts: ['Bad Debts', 'expense', 'Customers who will not pay'], period_cost: ['Storage and Warehouse', 'expense', 'Never part of stock cost'],
 };
+// COA v1.5 reporting aliases, pending Finance confirmation. Keys and Tally names do not change.
+const ACCOUNT_CODES = Object.freeze({
+  bank: '1010', debtors: '1100', stock: '1200', stock_provision: '1290',
+  gst_input: '1300', gst_waiting: '1310', gst_unclaimed: '1320', queries: '1400',
+  creditors: '2100', clearing: '2110', gst_output: '2200', opening: '3900',
+  sales_b2b: '4000', sales_marketplace: '4010', delivery: '4100', cogs: '5000',
+  free_with_sale: '5010', write_offs: '5100', count_differences: '5110', stock_writedown: '5120',
+  commission: '6000', platform_fees: '6010', free_goods: '6030', period_cost: '6100',
+  bad_debts: '6200', debtor_differences: '6210', bank_charges: '6300'
+});
+const accountKeys = Object.freeze(Object.keys(ACCOUNT_CODES).sort((a,b) => ACCOUNT_CODES[a].localeCompare(ACCOUNT_CODES[b])));
+const accountLabel = key => ACCOUNT_CODES[key] + ' · ' + ACCOUNTS[key][0];
+const category = {1:'Assets', 2:'Liabilities', 3:'Equity', 4:'Income', 5:'Cost of goods', 6:'Operating expenses'};
+const ACCOUNT_GROUPS = Object.freeze(Object.fromEntries(accountKeys.map(k => [k, category[ACCOUNT_CODES[k][0]]])));
+const postingRoute = e => e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Brought forward' : 'Tally · manual entry required';
 const ENTRY_KINDS = { adjustment: 'Adjustments', invoice: 'Invoices', cancelled: 'Cancelled', credit_note: 'Credit notes', debit_note: 'Debit notes', bad_debt: 'Bad debts', platform_out: 'Platform goods out', dispatch: 'Goods out', return: 'Returns', goods_in: 'Goods in', late_cost: 'Late cost', transfer: 'Transfers', write_off: 'Written off', count: 'Counts', receipt: 'Payments', receipt_rev: 'Payments reversed', refund: 'Refunds', supplier_bill: 'Supplier bills', supplier_credit: 'Supplier credits', cost_bill: 'Freight and storage bills', opening: 'Opening balances' };
 const TAX_BOX = { SR: 1, ZR: 2, OS: 0 };
 const supplierBill = s => toCents(convert(sum(shipLines(s), l => l.uq * l.up) + (s.extra || 0), s.fx));   // the quantity on the invoice, not what arrived
@@ -6974,7 +6995,8 @@ function entries(from, to) {
   for (const b of T('bills').filter(b => !b.est && within(billDate(b)))) { const w = (b.wait || 0) + sum(b.mv || [], x => x.v), old = (b.tb || b.cn) && get('bills', b.tb || b.cn); put(`bill|${b.id}`, billDate(b), b.no || `Bill ${b.id}`, 'cost_bill', b.tb ? `${b.from || 'Freight'}: ${billName(old)} was wrong and is taken back` : b.cn ? `${b.from || 'Freight'}: credit note on ${billName(old)}` : (b.from || (b.tr ? `Border haulage ${get('trf', b.tr).ref}` : b.per === b.total - b.gst ? 'Storage bill' : 'Freight and clearing')) + (b.date && b.date !== billDate(b) ? `, bill of ${day(b.date)}` : ''), [['clearing', b.total - b.gst - b.per - b.dup], ['gst_input', b.gst - w], ['gst_waiting', w], ['period_cost', b.per], ['queries', b.dup], ['creditors', -b.total]].map(l => [l[0], l[1] * 100, '']), 'tally', { 5: taxBase(b.gst - w, b.date || billDate(b)), 7: b.gst - w }); }
   // The paper came: what waited is claimed back from that day.
   for (const b of T('bills')) (b.mv || []).forEach((x, n) => { if (within(x.on)) put(`gst|${b.id}|${n}`, x.on, b.no || `Bill ${b.id}`, 'cost_bill', `GST of ${billName(b)}: ${x.v > 0 ? 'its paper is here, it is claimed back' : 'it waits for its paper again'}`, [['gst_input', x.v * 100, ''], ['gst_waiting', -x.v * 100, '']], 'tally', { 5: taxBase(x.v, b.date || billDate(b)), 7: x.v }); });
-  return order.map(k => done[k]).map(e => {
+  // The same printed reference can cover a stock transfer and a separate late cost.
+  return order.map(k => ({ ...done[k], event: k })).map(e => {
     const m = new Map(); e.lines.forEach(([a, v, w]) => m.set(`${a}|${w}`, (m.get(`${a}|${w}`) || 0) + v));
     return { ...e, lines: [...m].filter(x => x[1]).map(([k, v]) => { const [a, w] = k.split('|'); return [a, v, w]; }).sort((a, b) => (a[1] < 0) - (b[1] < 0)) };
   }).filter(e => e.lines.length).sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0);
@@ -7120,7 +7142,7 @@ function moveTo(d) {
 G.Core = { Rule, below, reasonGroups, reasonList, saveReason, offerReasons, validateReason, usedReason, get creditCodes() { return standaloneCredits(); }, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, get adjustmentCodes() { return offerReasons('adjust'); }, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   saveReport, assertLast, deliveryLeft, prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, handInIt, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment, amendShipment, cancelShipment, noFreight, live,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, stillHere, setAside, maybeAlong, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, updateHead, removeLine, lineBlocker, holdUntil, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, deliveryOf, stillThere, refusals, stillOut, onTheWay, withoutPaper, refusedOut, unproven, recordDelivery, addPaper, takeDeliveryBack, decide,
-  requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
+  requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ACCOUNT_CODES, ACCOUNT_GROUPS, accountKeys, accountLabel, postingRoute, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
   setRate, askRate, together, billTwin, dispute, daysDisputed, longDisputes, DISPUTE_DAYS, piecesIn, placesIn, portalState, whereOff, hear, calledOff, openCall, calledOffOrders, platformNews, askOrder, orderDoubts, unknownPlace, alone, handOver, heldSince, unanswered, stillHeld, letGo, askLost, remindedLately, askChange, withdraw,
   arrive, offTruck, onRoad, stopBatch, stopped, askLift, oldReturn, leftOut, trace, whoHas, recalls, counting, aboutCount, batchKey, entered, doubt, settled, answering, saysWhy, askedOn, unseen, seeAnswer, payee, payeeOf, partyOf, accountsOf, strangeAccount, keepAccount, notToPay, permit, inOurName, waitingGst, whyWaits, stands, askBillBack, billCredit, billName, goodsOf, askReceiptBack, receiptStuck, loose, firmOf, num };
 })(globalThis);
@@ -7514,7 +7536,7 @@ const V = {
   documents: ['Papers that came in, with every field that was read from them', ['docs'], () => T('docs').map(x => ({ file: x.name, kind: x.kind, arrived: x.at, status: x.st, read_by: x.ai === 'Claude' ? 'simulated, a prepared example' : x.ai || 'fixed layout', belongs_to: x.owner ? x.owner.ref : null, remarks: x.issues.map(i => i.text).join(' '), content: x.x })), {}, 'cost.view'],
   ai_runs: ['Work done by the AI workers', ['runs'], () => T('runs').map(x => ({ at: x.at, worker: x.agent, for: x.what, by: x.by === 'Claude' ? 'simulated' : x.by }))],
   activity: ['Who changed what in this demo', ['log'], () => T('log').map(x => ({ at: x.at, who: user(x.by), what: auditWords(x.text) }))],
-  journal: ['Both sides of every transaction since go-live', ['moves', 'inv', 'notes', 'rcpt', 'bills'], () => C.entries(C.state.base, '9999-12-31').flatMap(e => e.lines.map(([a, v, x]) => ({ date: e.date, document: e.ref, kind: C.ENTRY_KINDS[e.kind] || e.kind, what: e.text, ledger: C.ACCOUNTS[a][0] + (x ? ` ${x}` : ''), debit: m2(toCents(Math.max(0, v))), credit: m2(toCents(Math.max(0, -v))) }))), {}, 'margin.view'],
+  journal: ['Both sides of every transaction since go-live', ['moves', 'inv', 'notes', 'rcpt', 'bills'], () => C.entries(C.state.base, '9999-12-31').flatMap(e => e.lines.map(([a, v, x]) => ({ date: e.date, document: e.ref, kind: C.ENTRY_KINDS[e.kind] || e.kind, what: e.text, account_code: C.ACCOUNT_CODES[a], ledger: C.ACCOUNTS[a][0], warehouse: x, debit: m4(Math.max(0, v)), credit: m4(Math.max(0, -v)), net: m4(v) }))), {}, 'margin.view'],
 };
 Object.assign(V, {
   questions: ['What looked odd, what somebody said to it, and who looked at the answer', ['odd'], () => T('odd').map(x => ({ rule: x.rule, question: x.text, answer: x.why, by: user(x.by), at: x.at, record: x.on, seen_by: x.seen ? user(x.seen) : null }))],
@@ -8868,9 +8890,9 @@ const TYPE = a => C.ACCOUNTS[a][1];
 const impact = e => { const s = f => toCents(sum(e.lines.filter(l => f(l[0])), l => l[1])); return { stock: s(a => ['stock', 'stock_provision'].includes(a)), profit: -s(a => ['income', 'expense'].includes(TYPE(a))), gst: -s(a => ['gst_output', 'gst_input'].includes(a)), debtors: s(a => a === 'debtors') }; };
 const IMPACT = { stock: 'Stock', profit: 'Profit', gst: 'GST to pay', debtors: 'Customers owe' };
 const signed = v => (v > 0 ? '+' : v < 0 ? '−' : '') + show(Math.abs(v));
-const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? show(toCents(Math.abs(l[1]))) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required'}</span></div>
+const entry = e => { const i = impact(e), side = (l, up) => (l[1] > 0) === up ? (l[1] % 100 ? C.fixed(Math.abs(l[1]), 4) : show(Math.abs(l[1]) / 100)) : ''; return H`<section class="panel entry"><div class="row between"><div><b>${e.ref}</b> ${can('finance.manage') && U.journalSource?.(e)} <span class="soft">${day(e.date, false)}. ${e.text}</span></div><span class="chip ${e.by === 'core' ? 'act' : ''}">${e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required'}</span></div>
 ${can('finance.manage') && U.journalTrace?.(e)}
-${table(['Ledger', ['Debit', 1], ['Credit', 1]], e.lines.map(l => H`<tr><td class="${l[1] < 0 ? 'cr' : ''}">${can('finance.manage') ? link('ledger-account~' + l[0] + '~' + monthOf(e.date) + '~' + monthEnd(e.date), C.ACCOUNTS[l[0]][0]) : C.ACCOUNTS[l[0]][0]}${l[2] && H` <small>${l[2]}</small>`}</td><td class="num">${side(l, true)}</td><td class="num">${side(l, false)}</td></tr>`))}
+${table(['Ledger', ['Debit', 1], ['Credit', 1]], e.lines.map(l => H`<tr><td class="${l[1] < 0 ? 'cr' : ''}">${can('finance.manage') ? link('ledger-account~' + l[0] + '~' + monthOf(e.date) + '~' + monthEnd(e.date), C.accountLabel(l[0])) : C.accountLabel(l[0])}${l[2] && H` <small>${l[2]}</small>`}</td><td class="num">${side(l, true)}</td><td class="num">${side(l, false)}</td></tr>`))}
 <div class="impact">${Object.entries(IMPACT).filter(([n]) => i[n]).map(([n, t]) => H`<span>${t} <b>${signed(i[n])}</b></span>`)}${Object.entries(e.box).filter(([b, v]) => v && b !== '8').map(([b, v]) => H`<span>${b === '0' ? 'Outside GST' : `F5 box ${b}`} <b>${signed(v)}</b></span>`)}</div></section>`; };
 /** The entries of one document, for the page of that document. */
 function books(...refs) {
@@ -8878,22 +8900,70 @@ function books(...refs) {
   const l = C.entries(C.state.base, '9999-12-31').filter(e => refs.includes(e.ref));
   return l.length ? H`<details class="books"><summary>What this does to the books</summary>${l.map(entry)}</details>` : '';
 }
+function journalSelection(arg = '') {
+  const S = C.state, ps = S.periods.filter(p => p.m >= S.base).sort((a,b) => a.m.localeCompare(b.m));
+  const [path, raw = ''] = arg.split('~');
+  const p = ps.find(x => path.startsWith(x.m.slice(0,7))) || ps.find(x => x.st === 'open' && x.m <= monthOf(S.today)) || ps[0];
+  const key = p.m.slice(0,7), to = monthEnd(p.m), all = C.entries(p.m, to);
+  let query;
+  try { query = decodeURIComponent(raw).trim().slice(0,120); } catch { query = raw.slice(0,120); }
+  const code = C.accountKeys.find(k => C.ACCOUNT_CODES[k] === query);
+  // Select complete transactions, even when only one side matches.
+  const list = all.filter(e => !query || (code ? e.lines.some(([k]) => k === code)
+    : [e.ref,e.text,...e.lines.map(([k]) => C.accountLabel(k))].join(' ').toLowerCase().includes(query.toLowerCase())));
+  const kinds = Object.keys(C.ENTRY_KINDS).filter(k => list.some(e => e.kind === k));
+  const kind = kinds.includes(path.slice(8)) ? path.slice(8) : '';
+  const selected = list.filter(e => !kind || e.kind === kind);
+  const route = k => key + (k ? '-' + k : '') + (query ? '~' + encodeURIComponent(query).replaceAll('~','%7E') : '');
+  return { ps, p, key, to, query, list, kinds, kind, selected, route };
+}
 function journal(arg = '') {
   if (!can('margin.view')) return page('Journal', 'Only roles that may see the margin open this: both sides of a sale show what it earned.', '');
-  const S = C.state, ps = S.periods.filter(p => p.m >= S.base).sort((a, b) => a.m < b.m ? 1 : -1), p = ps.find(x => arg.startsWith(x.m.slice(0, 7))) || ps.find(x => x.st === 'open' && x.m <= monthOf(S.today)) || ps[0], key = p.m.slice(0, 7), kind = arg.slice(8), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p), cl = C.clearing(to), kinds = Object.keys(C.ENTRY_KINDS).filter(x => list.some(e => e.kind === x)), shown = U.some('j' + key + kind, list.filter(e => !kind || e.kind === kind).slice().reverse(), entry, 12), j = Object.entries(f.journal).filter(x => x[1]);
+  const { ps, p, key, to, query, list, kinds, kind, selected, route } = journalSelection(arg);
+  const f = p.st === 'locked' ? p.snap : C.figures(p), cl = C.clearing(to);
+  const shown = U.some('j' + route(kind), selected.slice().reverse(), entry, 12), j = Object.entries(f.journal).filter(x => x[1]);
   return page('Journal', `Both sides of every transaction in ${month(p.m)}, with its effect on stock, profit and GST.`, H`<div class="split"><div>
-<nav class="tabs wrap" aria-label="Kind of transaction"><a href="#journal-${key}" ${kind ? '' : H`aria-current="page"`}>All ${list.length}</a>${kinds.map(x => H`<a href="#journal-${key}-${x}" ${kind === x ? H`aria-current="page"` : ''}>${C.ENTRY_KINDS[x]} ${list.filter(e => e.kind === x).length}</a>`)}</nav>
-${U.roll(H`${shown.rows}${shown.more}`, 'pane', 'Transactions')}</div>
-${U.sheets('The whole month', [['tally', 'Into Tally', panel('The month in Tally', H`${table(['Ledger', ['Debit', 1], ['Credit', 1]], j.map(([a, v]) => H`<tr><td>${C.ACCOUNTS[a][0]}</td><td class="num">${v > 0 ? show(v) : ''}</td><td class="num">${v < 0 ? show(-v) : ''}</td></tr>`), { foot: H`<tr><td>Total</td><td class="num">${show(sum(j, x => Math.max(0, x[1])))}</td><td class="num">${show(sum(j, x => Math.max(0, -x[1])))}</td></tr>` })}`)],
+<form class="row journalFind" data-do="journalFind"><input type="hidden" name="month" value="${key}">
+  ${U.field('Find transaction','query',query,{ph:'Account code, name or reference'})}
+  <button class="btn go">Apply</button>${link('journal-' + key,'Reset')}</form>
+<nav class="tabs wrap" aria-label="Kind of transaction"><a href="#journal-${route('')}" ${kind ? '' : H`aria-current="page"`}>All ${list.length}</a>${kinds.map(x => H`<a href="#journal-${route(x)}" ${kind === x ? H`aria-current="page"` : ''}>${C.ENTRY_KINDS[x]} ${list.filter(e => e.kind === x).length}</a>`)}</nav>
+${(query || kind) && H`<p class="soft">Excel includes the selected transactions and separate full-month totals.</p>`}
+${selected.length ? U.roll(H`${shown.rows}${shown.more}`, 'pane', 'Transactions') : panel('', 'No transactions match this selection.')}</div>
+${U.sheets('The whole month', [['tally', 'Into Tally', panel('The month in Tally', H`${table(['Ledger', ['Debit', 1], ['Credit', 1]], j.map(([a, v]) => H`<tr><td>${can('finance.manage') ? link(['ledger-account', a, p.m, to].join('~'), C.accountLabel(a)) : C.accountLabel(a)}</td><td class="num">${v > 0 ? show(v) : ''}</td><td class="num">${v < 0 ? show(-v) : ''}</td></tr>`), { foot: H`<tr><td>Total</td><td class="num">${show(sum(j, x => Math.max(0, x[1])))}</td><td class="num">${show(sum(j, x => Math.max(0, -x[1])))}</td></tr>` })}`)],
 ['gst', 'GST F5', panel('GST return, as far as this app sees it', H`<dl class="kv">${Object.entries(C.F5).map(([b, t]) => H`<dt class="${b === '8' ? 'sum' : ''}">${b}. ${t}</dt><dd class="${b === '8' ? 'sum' : ''}">${show(f.gst_boxes[b] || 0)}</dd>`)}</dl><p class="soft" style="margin-top:12px">Rent, salaries and other bills that are only in Tally come on top of boxes 5 and 7.</p>`)],
-['clearing', 'Not billed', panel('Goods received, not billed', H`<p class="soft">What stands in stock against what suppliers and forwarders billed for it. Every open amount has a reason.</p>${table(['', ['In stock', 1], ['Billed', 1], ['Open', 1]], cl.rows.filter(r => r.on >= p.m || r.open).map(r => H`<tr><td>${link(r.link, r.ref)}<br><small>${r.note || (r.waiting ? 'Freight bill still to come' : r.claim ? 'Claimed from the supplier' : r.on < p.m ? `Arrived in ${month(monthOf(r.on))}` : r.who)}</small></td><td class="num">${show(r.booked)}</td><td class="num">${show(r.goods + r.freight)}</td><td class="num">${show(r.open)}</td></tr>`), { empty: 'Nothing arrived this month.', foot: H`<tr><td>Total</td><td></td><td></td><td class="num">${show(cl.total)}</td></tr>` })}`)]])}</div>`, H`${ps.length > 1 ? ps.map(x => H`<a class="btn sm ${x === p ? 'go' : ''}" href="#journal-${x.m.slice(0, 7)}">${month(x.m)}</a>`) : ''}${btn('excel', H`${icon('download')}Excel`, { d: { what: 'journal', key } })}<a class="btn" href="#ledger-account~debtors~${p.m}~${to}">Ledger</a><a class="btn" href="#close-${key}">Month-end</a>`);
+['clearing', 'Not billed', panel('Goods received, not billed', H`<p class="soft">What stands in stock against what suppliers and forwarders billed for it. Every open amount has a reason.</p>${table(['', ['In stock', 1], ['Billed', 1], ['Open', 1]], cl.rows.filter(r => r.on >= p.m || r.open).map(r => H`<tr><td>${link(r.link, r.ref)}<br><small>${r.note || (r.waiting ? 'Freight bill still to come' : r.claim ? 'Claimed from the supplier' : r.on < p.m ? `Arrived in ${month(monthOf(r.on))}` : r.who)}</small></td><td class="num">${show(r.booked)}</td><td class="num">${show(r.goods + r.freight)}</td><td class="num">${show(r.open)}</td></tr>`), { empty: 'Nothing arrived this month.', foot: H`<tr><td>Total</td><td></td><td></td><td class="num">${show(cl.total)}</td></tr>` })}`)]])}</div>`, H`${ps.length > 1 ? ps.map(x => H`<a class="btn sm ${x === p ? 'go' : ''}" href="#journal-${x.m.slice(0, 7)}">${month(x.m)}</a>`) : ''}${btn('excel', H`${icon('download')}Excel`, { d: { what: 'journal', key: route(kind) } })}${can('finance.manage') && H`<a class="btn" href="#coa">Chart of Accounts</a><a class="btn" href="#ledger-all~*~${p.m}~${to}">Ledger</a>`}<a class="btn" href="#close-${key}">Month-end</a>`);
 }
 
 // ---- files -------------------------------------------------------------------------------------------------------------------------
 const two = c => C.fixed(c, 2);
+// Internal workbooks use source precision and a single flat row per posting.
+// Tally's import workbook is produced separately by C.tallyFiles.
+function journalSheet(events, name = 'Journal') {
+  const trace = can('finance.manage') && U.journalTraceValues;
+  return { name, table: events.length ? 'JournalLines' : null,
+    head: ['Date','Document','Event','Transaction','What happened','Account code','Account name','Group','Warehouse',
+      'Debit SGD','Credit SGD','Net SGD','Posting route', ...(trace ? U.journalTraceHead : [])],
+    rows: events.flatMap(e => {
+      const details = trace ? trace(e) : [];
+      return e.lines.map(([a,v,w]) => [e.date,e.ref,e.event,C.ENTRY_KINDS[e.kind] || e.kind,e.text,
+        C.ACCOUNT_CODES[a],C.ACCOUNTS[a][0],C.ACCOUNT_GROUPS[a],w,
+        C.fixed(Math.max(0,v),4),C.fixed(Math.max(0,-v),4),C.fixed(v,4),C.postingRoute(e),...details]);
+    }) };
+}
 const FILES = {
   inventory: on => { const r = report(on), cost = can('cost.view'), money = x => cost ? [C.fixed(x.unit, 4), two(x.v), two(x.off), two(x.v - x.off)] : []; return [`Stock-${on}`, [{ name: 'Stock', title: `${C.state.set.company}. Stock at the end of ${day(on)}`, head: ['SKU', 'Product', ...r.W.map(w => w.code), 'Units', 'Units per carton', ...(cost ? ['Unit cost SGD', 'At cost SGD', 'Written down SGD', 'Net SGD'] : [])], rows: r.rows.map(x => [x.p.sku, x.p.name, ...x.by, x.q, x.p.ctn, ...money(x)]), foot: ['Total', '', ...r.W.map((w, n) => sum(r.rows, x => x.by[n])), r.q, '', ...(cost ? ['', two(r.v), two(r.off), two(r.v - r.off)] : [])] }, ...(cost ? [{ name: 'Written down or at risk', head: ['SKU', 'Product', 'Warehouse', 'Batch', 'Best before', 'Units', 'At cost SGD', 'Written down SGD', 'Why'], rows: r.nr.rows.map(x => [prod(x.p).sku, prod(x.p).name, wh(x.w).code, x.b, x.exp || '', x.q, two(x.cost), two(x.off), x.why]) }] : [])]]; },
-  journal: key => { need(); const p = C.state.periods.find(x => x.m.startsWith(key)), to = monthEnd(p.m), list = C.entries(p.m, to), f = p.st === 'locked' ? p.snap : C.figures(p); return [`Journal-${key}`, [{ name: 'By transaction', title: `Journal ${month(p.m)}${p.st === 'locked' ? '' : ', month still open'}`, head: ['Date', 'Document', 'What happened', 'Ledger', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...(can('finance.manage') && U.journalTraceHead || [])], rows: list.flatMap(e => e.lines.map(([a, v, w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? two(toCents(v)) : '', v < 0 ? two(toCents(-v)) : '', e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Opening balance' : 'Tally · manual entry required', ...(can('finance.manage') && U.journalTraceValues?.(e) || [])])) }, { name: 'The month', head: ['Ledger', 'Debit SGD', 'Credit SGD', 'What it is'], rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNTS[a][0], v > 0 ? two(v) : '', v < 0 ? two(-v) : '', C.ACCOUNTS[a][2]]) }, { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }]]; },
+  journal: key => {
+    need();
+    const {p,selected,query,kind} = journalSelection(key);
+    const f = p.st === 'locked' ? p.snap : C.figures(p);
+    return [`Journal-${p.m.slice(0,7)}${query || kind ? '-selection' : ''}`, [
+      journalSheet(selected, 'By transaction'),
+      { name: 'The month', title: `For Tally export · ${month(p.m)} · ${p.st === 'locked' ? 'Closed' : 'Month still open'}`,
+        head: ['Account code','Account name','Debit SGD','Credit SGD','Net SGD','What it is'],
+        rows: Object.entries(f.journal).map(([a, v]) => [C.ACCOUNT_CODES[a],C.ACCOUNTS[a][0],two(Math.max(0,v)),two(Math.max(0,-v)),two(v),C.ACCOUNTS[a][2]]) },
+      { name: 'GST F5 support', head: ['Box', 'What', 'Amount SGD'], rows: Object.entries(C.F5).map(([b, t]) => [b, t, two(f.gst_boxes[b] || 0)]) }
+    ]];
+  },
   tally: key => { C.need('margin.view'); return [`Tally-${key}`, C.tallyFiles(C.state.periods.find(x => x.m.startsWith(key)))]; },
   /** What the customer checks against their own books. */
   statement: id => { C.need('finance.manage'); const c = cust(id), x = C.openItems(c.id), a = C.ageing(c.id)[0]; return [`Statement-${c.code}-${C.state.today}`, [{ name: 'Statement', title: `${c.name}, open invoices on ${day(C.state.today)}, terms ${c.days} days`, head: ['Date', 'Invoice', 'Your order', 'Invoiced SGD', 'Still open SGD', 'Due on', 'Days late'], rows: [...x.rows.map(({ i, late }) => [i.on, i.no + (i.disp ? ' (in query)' : ''), C.theirOrder(i), two(i.total), two(i.bal), i.due, late || '']), ...(x.other ? [['', 'Other debit or credit', '', '', two(x.other), '', '']] : []), ...(x.credit ? [['', 'Received, not matched to an invoice yet', '', '', two(-x.credit), '', '']] : [])], foot: ['', 'Total due', '', '', two(x.total), '', ''] }, { name: 'By age', head: ['0 to 30 SGD', '31 to 60 SGD', '61 to 90 SGD', '91 to 120 SGD', 'Over 120 SGD', 'Not matched SGD', 'Total SGD'], rows: a ? [[...['b0', 'b30', 'b60', 'b91_120', 'b120'].map(k => two(a[k])), two(-a.credit), two(a.total)]] : [] }]]; },
@@ -8901,7 +8971,7 @@ const FILES = {
 };
 const need = () => C.need('margin.view');
 
-Object.assign(U, { journalEntry: entry, pic, tip, books, FILES, report, impact });
+Object.assign(U, { journalSheet, journalEntry: entry, pic, tip, books, FILES, report, impact });
 Object.assign(U.screens, { today, inventory, journal });
 })(globalThis);
 </script>
@@ -8928,7 +8998,7 @@ const match = (items, f) => {
   const hits = items.filter(f);
   return hits.length === 1 ? hits[0] : null;
 };
-const origin = e => e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Brought forward' : 'Tally · manual entry required';
+const origin = C.postingRoute;
 const byTime = (a, b) => a.on.localeCompare(b.on) || a.id - b.id;
 
 function source(e) {
@@ -9067,7 +9137,7 @@ function customerTools(key, paymentTarget) {
       ${U.form('ledgerAdjust', H`<p class="soft">This changes the customer balance without adding an invoice or tax. Use an invoice for a taxable credit or debit note. An opening belongs on ${day(S.base)} and is allowed once per new customer.</p>
       <div class="fields">${select('Side','side',[['debit','Debit · customer owes more'],['credit','Credit · customer owes less']])}
       ${field('Amount, SGD','amount','',{dec:1, req:1})}${field('Effective date','on',S.today,date)}
-      ${select('Offset in Tally','offset',['debtor_differences','platform_fees','bad_debts','bank_charges','period_cost','opening'].map(k => [k,C.ACCOUNTS[k][0]]))}
+      ${select('Offset in Tally','offset',['debtor_differences','platform_fees','bad_debts','bank_charges','period_cost','opening'].map(k => [k,C.accountLabel(k)]))}
       ${field('Unique reference','reference','')}${field('External invoice, if any','external','')}
       ${select('Reason code','reasonCode',Object.entries(C.adjustmentCodes).map(([k,v]) => [k, k+' · '+v]),'',{ blank:'Choose a code', req:1 })}
       ${field('Reason','why','',{req:1 })}${field('Remark','remark','')}</div><button class="btn go">Record adjustment</button>`, {id:c.id,c:'stack'})}</details></section>`;
@@ -9178,13 +9248,13 @@ function reportData(arg = '') {
     }
   } else {
     help = 'Full posting months touched by the range. Manual and opening lines stay separate. Compare the live calculation with the locked snapshot. A file does not prove import into Tally.';
-    head = ['Month','Status','Account','Net for export','Manual','Opening','Rounding / provision','Live export','Locked export','Difference'];
+    head = ['Month','Status','Account code','Account name','Net for export','Manual','Opening','Rounding / provision','Live export','Locked export','Difference'];
     for (const p of S.periods.filter(p => p.m >= S.base && p.m <= to && C.monthEnd(p.m) >= from)) {
       const journal = C.entries(p.m,C.monthEnd(p.m)), live = C.figures(p).journal || {}, locked = p.st === 'locked' ? p.snap?.journal : null;
-      for (const [k, [name]] of Object.entries(C.ACCOUNTS)) {
+      for (const k of C.accountKeys) {
         const value = by => sum(journal.filter(e => e.by === by), e => sum(e.lines.filter(l => l[0] === k), l => l[1]));
         const core = value('core'), hand = value('tally'), before = value('before'), posting = live[k] || 0, frozen = locked?.[k] || 0;
-        if (core || posting || hand || before || frozen) rows.push([p.m.slice(0,7),p.st,name,fixed(core,4),fixed(hand,4),fixed(before,4),fixed(posting*100-core,4),fixed(posting,2),locked ? fixed(frozen,2) : '',locked ? fixed(posting-frozen,2) : '']);
+        if (core || posting || hand || before || frozen) rows.push([p.m.slice(0,7),p.st,C.ACCOUNT_CODES[k],C.ACCOUNTS[k][0],fixed(core,4),fixed(hand,4),fixed(before,4),fixed(posting*100-core,4),fixed(posting,2),locked ? fixed(frozen,2) : '',locked ? fixed(posting-frozen,2) : '']);
       }
     }
   }
@@ -9202,7 +9272,7 @@ function financeReport(arg) {
     ${x.kind === 'status' && [select('Status','kind',statuses.map(k => [k,k]),x.status,{blank:'All statuses'}),select('Age','site',ageBands.map(k => [k,k]),x.age,{blank:'All ages'})]}
     <div class="row"><button class="btn go">Apply</button>${link('ledger-reports~'+x.kind,'Reset')}</div></form>`;
   // Keep workbook cells as ordinary values and link the displayed rows by ID, never by name.
-  const numbers = {status:[4,5,6],balances:[1,2,3,4,5],credits:[6],bridge:[3,4,5,6,7,8,9]}[x.kind];
+  const numbers = {status:[4,5,6],balances:[1,2,3,4,5],credits:[6],bridge:[4,5,6,7,8,9,10]}[x.kind];
   const visible = (_,j) => x.kind !== 'status' || j !== 8 || x.rows.some(r => r[8]);
   const heads = x.head.map((v,j) => numbers.includes(j) ? [v,1] : v).filter(visible);
   const lines = x.rows.map(r => {
@@ -9219,7 +9289,7 @@ function financeReport(arg) {
     return H`<tr>${r.map((v,j) => H`<td class="${numbers.includes(j) ? 'num' : ''}">${cell(v,j)}</td>`).filter(visible)}</tr>`;
   });
   const guidance = x.kind === 'status' && H`<div class="ledgerHint">Record payment opens the customer ledger. Unallocated receipts stay on account. Select an applied document to check a payment or credit.</div>`;
-  return page(x.label, '', H`<div class="financeLedger"><details class="ledgerHelp"><summary>Guide</summary>${x.help}</details>${body}${guidance}${panel(x.rows.length+' rows', table(heads,lines))}</div>`,
+  return page(x.label, '', H`<div class="financeLedger"><nav class="tabs wrap" aria-label="More reports">${link('coa','Chart of Accounts')}${link('coa-trial','Trial balance')}${link('coa-income','Profit and loss')}</nav><details class="ledgerHelp"><summary>Guide</summary>${x.help}</details>${body}${guidance}${panel(x.rows.length+' rows', table(heads,lines))}</div>`,
     H`${link('ledger','Ledger')}${btn('excel','Excel',{d:{what:'financeReport',key:arg}})}`);
 }
 U.FILES.financeReport = arg => {
@@ -9298,7 +9368,7 @@ U.journalTraceValues = e => traceCells(evidence(e));
 
 function accountRows(key, journal) {
   return journal.flatMap(e => e.lines.filter(l => key === '*' || l[0] === key).map(([account, v, w]) => ({
-    account: C.ACCOUNTS[account][0],
+    accountKey: account, accountCode: C.ACCOUNT_CODES[account], account: C.ACCOUNTS[account][0],
     on: e.date, ref: e.ref, v, kind: e.kind, label: C.ENTRY_KINDS[e.kind] || e.kind, voucher: e,
     warehouse: w, meta: e.text, info: [w, origin(e)].filter(Boolean).join(' · '), refs: '', links: [source(e)].filter(Boolean)
   })));
@@ -9330,7 +9400,7 @@ function data(arg = '') {
   const mode = tab === 'account' && selected === '*' ? 'all' : tab === 'all' && selected && selected !== '*' ? 'account' : modes.some(([m]) => m === tab) ? tab : 'account';
   const customer = mode === 'customer', stock = mode === 'stock';
   const list = customer ? T('cust').map(c => [c.id, c.code + ' · ' + c.name]) :
-    stock ? T('prod').map(p => [p.id, p.sku + ' · ' + p.name]) : [['*', 'All accounts'], ...Object.entries(C.ACCOUNTS).map(([k, v]) => [k, v[0]])];
+    stock ? T('prod').map(p => [p.id, p.sku + ' · ' + p.name]) : [['*', 'All accounts'], ...C.accountKeys.map(k => [k, C.accountLabel(k)])];
   if (!list.length) return null;
   const [key, title] = list.find(([k]) => String(k) === selected) || (mode === 'account' && list.find(([k]) => k === 'debtors')) || list[0];
   const start = customer ? T('ar').reduce((d, e) => e.on < d ? e.on : d, S.base) : S.base;
@@ -9377,9 +9447,10 @@ function data(arg = '') {
   const sites = stock ? T('wh').map(w => [w.code, w.name]) : [], site = sites.some(([s]) => s === wh) ? wh : '';
   // Apply filters AFTER computing the balances. They must not change the books.
   const include = r => !reason || (reason === 'special' ? r.special : reason === 'missing' ? r.special && !r.reasonCode : reason === r.reasonCode);
+  const exactCode = !stock && !customer && C.accountKeys.some(k => C.ACCOUNT_CODES[k] === query);
   const found = rows.filter(r => include(r) && (!site || r.site === site) && (!kind || r.kind === kind) &&
-    [r.ref, r.meta, r.info, r.refs, r.label, r.site, r.account, r.reasonCode, r.reasonText, r.payment?.method, r.payment?.bank, r.payment?.origin,
-      r.payment?.allocations.map(a => a.no).join(' ')].join(' ').toLowerCase().includes(query.toLowerCase()));
+    (exactCode ? r.accountCode === query : [r.ref, r.meta, r.info, r.refs, r.label, r.site, r.accountCode, r.account, r.reasonCode, r.reasonText, r.payment?.method, r.payment?.bank, r.payment?.origin,
+      r.payment?.allocations.map(a => a.no).join(' ')].join(' ').toLowerCase().includes(query.toLowerCase())));
   return { mode, key, title, mixed, reason, reasons, customer, stock, list, start, end, from, to, query, kind, site, sites, kinds,
     rows, found, dr, cr, known, opening, closing, openingParts:[...openingParts.values()] };
 }
@@ -9391,20 +9462,22 @@ function workbook(arg) {
   const x = data(arg);
   if (!x || x.invalid) throw new C.Rule('ledger.range', 'Select a valid range of dates.');
   const coreHeads = x.customer ? fields : x.stock ? ['Date', 'Document', 'Change', 'Warehouse', 'Batch', 'Units in', 'Units out', 'Lot balance', 'Value SGD', 'Reason', 'Actor', 'Recorded', 'Order', 'Cost source · units → balance'] :
-    ['Date', 'Reference', 'Type', 'Invoice and order', 'Details', 'Information', 'Debit SGD', 'Credit SGD', x.mixed ? 'Account' : x.known ? 'Balance SGD (+ Dr, - Cr)' : 'Cumulative movement SGD (+ Dr, - Cr)'];
+    ['Date','Reference','Event','Type','Details','Account code','Account name','Group','Warehouse','Posting route',
+      'Debit SGD','Credit SGD','Net SGD', ...(x.mixed ? [] : [x.known ? 'Balance SGD (+ Dr, - Cr)' : 'Cumulative movement SGD (+ Dr, - Cr)'])];
   const heads = [...coreHeads, ...traceHead];
   const values = r => x.customer ? arValues(r) : x.stock ?
     [r.on, r.ref, r.label, r.site, r.info, Math.max(r.q, 0), Math.max(-r.q, 0), r.after ?? '', fixed(r.value, 4), r.meta, r.by, r.at, r.order, r.siteRef] :
-    [r.on, r.ref, r.label, r.refs, r.meta, r.info, r.v > 0 ? fixed(r.v, 4) : '', r.v < 0 ? fixed(-r.v, 4) : '', x.mixed ? r.account : fixed(r.run, 4)];
+    [r.on,r.ref,r.voucher.event,r.label,r.meta,r.accountCode,r.account,C.ACCOUNT_GROUPS[r.accountKey],r.warehouse,origin(r.voucher),
+      fixed(Math.max(0,r.v),4),fixed(Math.max(0,-r.v),4),fixed(r.v,4), ...(x.mixed ? [] : [fixed(r.run,4)])];
   const rows = x.found.map(r => [...values(r), ...traceCells(r)]);
-  const sheets = [{ name: 'Ledger', title: `${x.title} · ${x.from} to ${x.to} · ${rows.length} of ${x.rows.length} rows · Demo`, head: heads, rows }];
-  if (!x.stock) sheets.push({ name: 'Period', head: ['Full period', 'SGD (+ Dr, - Cr)'], rows: [
+  const sheets = [{ name: 'Ledger', table: !x.stock && !x.customer && rows.length ? 'LedgerLines' : null, title: `${x.title} · ${x.from} to ${x.to} · ${rows.length} of ${x.rows.length} rows · Demo`, head: heads, rows }];
+  if (!x.stock) sheets.push({ name: 'Period', head: ['Full period', 'Value · SGD for amounts (+ Dr, - Cr)'], rows: [
+    ['Ledger',x.title],['From',x.from],['To',x.to],['Selected lines',x.found.length],['All lines',x.rows.length],
     ['Opening', x.known ? fixed(x.opening, 4) : 'Not supplied'], ['Debit', fixed(x.dr, 4)], ['Credit', fixed(x.cr, 4)],
     [x.known ? 'Closing' : 'Net movement', fixed(x.closing, 4)]] });
   if (x.stock) sheets.push({name:'Order holds',head:holdHeads,rows:holds(x.key,x.from,x.to,x.site,x.query)});
   const events = [...new Set(x.found.map(r => r.voucher).filter(Boolean))];
-  if (events.length) sheets.push({ name: 'Journal', head: ['Date', 'Reference', 'Transaction', 'Account', 'Warehouse', 'Debit SGD', 'Credit SGD', 'Posting route', ...traceHead],
-    rows: events.flatMap(e => e.lines.map(([a,v,w]) => [e.date, e.ref, e.text, C.ACCOUNTS[a][0], w, v > 0 ? fixed(v, 4) : '', v < 0 ? fixed(-v, 4) : '', origin(e), ...U.journalTraceValues(e)])) });
+  if (events.length) sheets.push(U.journalSheet(events));
   if (x.openingParts.length) sheets.push({ name:'Opening detail', title:'Before ' + x.from + ' · Full ledger before filters',
     head:['Source','Lines','Net SGD (+ Dr, - Cr)'],
     rows:[...x.openingParts.map(p => [p.label,p.lines,fixed(p.value,4)]),['Opening balance','',fixed(x.opening,4)]] });
@@ -9447,7 +9520,7 @@ function ledger(arg = '') {
       ${select('Transaction', 'kind', kinds, kind, { blank: 'All types' })}
       ${select('Reason code', 'reason', reasons, reason, { blank: 'All lines' })}
       ${stock && select('Warehouse', 'site', sites, site, { blank: 'All warehouses' })}
-      ${field('Find', 'query', query, { ph: stock ? 'Batch, SR, order or document' : 'Invoice, order or reference' })}
+      ${field('Find', 'query', query, { ph: stock ? 'Batch, SR, order or document' : customer ? 'Invoice, order or reference' : 'Code, account or reference' })}
       <div class="row"><button class="btn go">Apply</button>${link(route(mode, key), 'Reset')}</div>
     </form>`;
   const figures = mixed ? H`<div class="figs">${fig(new Set(rows.map(r => r.voucher)).size, 'Transactions')}${fig(exact(dr),'Debit · SGD')}${fig(exact(cr),'Credit · SGD')}${fig(exact(dr-cr),'Difference · SGD')}</div>` : stock ? H`<div class="figs">${fig(U.num(sum(rows, r => Math.max(r.q, 0))), 'Units in')}${fig(U.num(sum(rows, r => Math.max(-r.q, 0))), 'Units out')}${fig(U.num(sum(rows, r => r.q)), 'Net change')}</div>` :
@@ -9461,7 +9534,7 @@ function ledger(arg = '') {
   const detail = (r, i) => H`<tr><td>${day(r.on)}</td>
     <td><b class="mono">${r.ref}</b>
       ${r.voucher && H`<button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
-    ${mixed && H`<td>${r.account}</td>`}
+    ${mixed && H`<td class="accountName">${link(route('account',r.accountKey,from,to),C.accountLabel(r.accountKey))}</td>`}
     <td class="ledgerDescription"><b>${r.label}</b> ${r.meta && r.meta !== r.reasonText && H`<small>${r.meta}</small>`}
       ${!stock && !r.payment && (customer?r.info:r.warehouse) && H`<small>${customer?r.info:r.warehouse}</small>`}
       ${r.payment ? paymentDetails(r.payment) : r.links.map(a => H` ${a}`)}
@@ -9472,8 +9545,8 @@ function ledger(arg = '') {
     <td class="ledgerReason">${r.reasonCode || (r.special ? H`<b>Not recorded</b>` : H`<abbr title="No reason code expected">N/A</abbr>`)}${r.reasonText && H`<br><small>${r.reasonText}</small>`}</td>
     </tr>${r.voucher && H`<tr hidden id="voucher-${i}"><td colspan="${header.length}">${U.journalEntry(r.voucher)}</td></tr>`}`;
   const missing = found.filter(r => r.special && !r.reasonCode).length;
-  const missingLink = reason === 'missing' ? link(route(mode,key,from,to,query,kind,site),'Clear missing code filter') :
-    missing > 0 && link(route(mode,key,from,to,query,kind,site,'missing'),missing + (missing === 1 ? ' line missing a code' : ' lines missing a code'));
+  const missingLink = reason === 'missing' ? link(route(mode,key,from,to,query,kind,site),'Clear missing reason code filter') :
+    missing > 0 && link(route(mode,key,from,to,query,kind,site,'missing'),missing + (missing === 1 ? ' line missing a reason code' : ' lines missing a reason code'));
   const summary = H`<div class="row between ledgerSummary"><b>${title}</b><span class="soft">${found.length} of ${rows.length} lines${found.length !== rows.length && ' · Totals cover the full period'}</span>
     ${missingLink} ${link('master-reasons-adjust','Reason codes')}
     <details class="ledgerHelp"><summary>Guide</summary>${help} N/A means no code is expected for an ordinary entry. Not recorded means a special entry lacks a code. Source notes are shown separately. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
@@ -9482,7 +9555,7 @@ function ledger(arg = '') {
     ${panel('', table(header, found.map(detail), { empty: 'No matching entries. Try a wider period or reset the filters.' }))}</div>`;
   return page('Ledger', '', body,
     H`${customer && link('debtor-' + key, 'Payments and invoices')}${stock && link('product-' + key, 'Product details')}
-    ${to >= C.state.base && link('journal-' + to.slice(0, 7), 'Journal')}${btn('excel', H`${U.icon('download')}Excel`, { d: { what: 'ledger', key: arg } })}`);
+    ${link('coa','Chart of Accounts')}${to >= C.state.base && link('journal-' + to.slice(0, 7), 'Journal')}${btn('excel', H`${U.icon('download')}Excel`, { d: { what: 'ledger', key: arg } })}`);
 }
 U.FILES.ledger = workbook;
 U.FILES.customerLedger = id => {
@@ -9491,6 +9564,136 @@ U.FILES.customerLedger = id => {
   return workbook('customer~' + c.id);
 };
 U.screens.ledger = ledger;
+})(globalThis);
+</script>
+<script>
+/* Read-only Finance views of the same accounts and journal as Ledger. */
+(function chartOfAccounts(G) {
+'use strict';
+const C = G.Core, U = G.UI;
+const { H, page, panel, table, field, fig, flag, link, btn } = U;
+const views = { chart: 'Chart of Accounts', trial: 'Trial balance', income: 'Profit and loss' };
+const money = n => n % 100 ? C.fixed(n, 4).replace(/\B(?=(\d{3})+\.)/g, ',') : C.show(n / 100);
+const cell = n => C.fixed(n, 4);
+const route = (view, from, to, query = '') => 'coa-' + [view, from, to, query].map(v => encodeURIComponent(v || '').replaceAll('~', '%7E')).join('~');
+U.coaHash = data => route(...['view', 'from', 'to', 'query'].map(k => data.get(k)));
+
+function options(arg = '') {
+  C.need('finance.manage');
+  const { base, today } = C.state;
+  const [view = 'chart', from = base, to = today, raw = ''] = (arg || 'chart').split('~');
+  if (!Object.hasOwn(views, view) || !C.isDay(from) || !C.isDay(to) || from < base || to > today || from > to)
+    throw new C.Rule('coa.range', 'Choose a valid period from ' + C.day(base) + ' to ' + C.day(today) + '.');
+  let query = '';
+  if (view === 'chart') {
+    try { query = decodeURIComponent(raw).trim().slice(0, 120); } catch { throw new C.Rule('coa.query', 'Check the search text.'); }
+  }
+  return { view, from, to, query };
+}
+
+// As in Ledger, assemble the full document first, then filter by its posting date.
+const journal = (from, to) => C.entries(C.state.base, to).filter(e => e.date >= from);
+function report({ view, from, to, query }, list = journal(from, to)) {
+  const events = view === 'income' ? list.filter(e => e.by !== 'before' && e.kind !== 'opening') : list;
+  const counts = new Map();
+  for (const e of events) for (const [key] of e.lines) {
+    if (!Object.hasOwn(C.ACCOUNTS, key)) throw new C.Rule('coa.account', 'Check the account on ' + e.ref + '.');
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const amounts = new Map(C.trial(events).map(r => [r.a, r]));
+  const rows = C.accountKeys.map(key => {
+    const [name, type, purpose] = C.ACCOUNTS[key];
+    const { dr = 0, cr = 0 } = amounts.get(key) || {};
+    return { key, name, type, purpose, code: C.ACCOUNT_CODES[key], group: C.ACCOUNT_GROUPS[key],
+      lines: counts.get(key) || 0, dr, cr, net: dr - cr };
+  }).filter(r => view === 'income' ? ['income', 'expense'].includes(r.type) :
+    !query || C.low([r.code, r.name, r.group].join(' ')).includes(C.low(query)));
+  const dr = C.sum(rows, r => r.dr), cr = C.sum(rows, r => r.cr);
+  const income = C.sum(rows, r => r.type === 'income' ? -r.net : 0);
+  const expenses = C.sum(rows, r => r.type === 'expense' ? r.net : 0);
+  const summary = view === 'chart' ? [['Accounts', rows.length], ['Ledger lines', C.sum(rows, r => r.lines)]] :
+    view === 'trial' ? [['Debit', dr], ['Credit', cr], ['Difference', dr - cr]] :
+    [['Income', income], ['Expenses', expenses], ['Contribution', income - expenses]];
+  const scope = {
+    chart: ['Read only. Codes are proposed aliases.', 'Tally names remain unchanged.'],
+    trial: ['Core activity only. Period movements, all routes.', 'Includes manual and opening entries recorded here.', 'Excludes external balances.'],
+    income: ['Core activity only. Income less expenses recorded here.', 'Excludes opening entries and unbilled platform revenue.', 'Costs recorded only in Tally are also excluded.']
+  }[view];
+  return { view, from, to, query, rows, summary, scope };
+}
+
+U.screens.coa = (arg = '') => {
+  if (!C.can('finance.manage')) return page(views.chart, 'Finance workspace', panel('Open the Finance view',
+    H`<p>Choose Finance to review accounts, trial balance and profit and loss.</p>${btn('ledgerFinance', 'Switch to Finance', { c: 'go' })}`));
+  let x;
+  try { x = report(options(arg)); } catch (e) {
+    if (!(e instanceof C.Rule)) throw e;
+    return page(views.chart, '', panel('', H`<p>${e.message}</p>${link('coa', 'Reset filters')}`));
+  }
+  const { view, from, to, query, rows, summary, scope } = x;
+  const chart = view === 'chart', income = view === 'income';
+  const range = { type: 'date', min: C.state.base, max: C.state.today, req: 1 };
+  const tabs = H`<nav class="tabs wrap" aria-label="Account reports">${Object.entries(views).map(([k, label]) =>
+    H`<a href="#${route(k, from, to)}" ${view === k && H`aria-current="page"`}>${label}</a>` )}</nav>`;
+  const controls = H`<form class="ledgerFilters" data-do="coa"><input type="hidden" name="view" value="${view}">
+    ${chart && field('Find account', 'query', query, { ph: 'Code, name or group' })}
+    ${field('From', 'from', from, range)}${field('To', 'to', to, range)}
+    <div class="row"><button class="btn go">Apply</button>${link('coa-' + view, 'Reset')}</div></form>`;
+  const figures = chart ? H`<div class="row ledgerSummary"><b>${rows.length} of ${C.accountKeys.length} accounts</b>
+    <span class="soft">${summary[1][1]} ledger lines in this period</span></div>` :
+    H`<div class="figs">${summary.map(([label, n]) => fig(money(n), label + ' · SGD',
+      (label === 'Difference' && n !== 0) || (label === 'Contribution' && n < 0) ? 'bad' : ''))}</div>`;
+  const heads = ['Account', 'Group', ...(chart ? ['Purpose', ['Lines', 1]] :
+    [['Debit SGD', 1], ['Credit SGD', 1], [income ? 'Contribution SGD' : 'Net SGD', 1]])];
+  const body = rows.map(r => H`<tr>
+    <td>${link(['ledger-account', r.key, from, to].join('~'), C.accountLabel(r.key))}</td><td>${r.group}</td>
+    ${chart ? H`<td>${r.purpose}</td><td class="num">${r.lines}</td>` :
+      H`<td class="num">${money(r.dr)}</td><td class="num">${money(r.cr)}</td><td class="num">${money(income ? -r.net : r.net)}</td>`}
+    </tr>`);
+  const unbalanced = view === 'trial' && summary[2][1] !== 0;
+  return page(views[view], '', H`<div class="financeLedger">${tabs}${controls}
+    <div class="ledgerHint">${scope.join(' ')} ${chart && 'Select an account to open its ledger.'}</div>${figures}
+    ${unbalanced && flag('stop', 'Debits and credits differ. Check the journals before using this report.')}
+    ${panel('', table(heads, body, { empty: 'No matching accounts. Try another code or name.' }))}</div>`,
+    H`<a class="btn sm" href="#ledger-all~*~${from}~${to}">Ledger</a>
+    ${btn('excel', H`${U.icon('download')}Excel`, { d: { what: 'coa', key: arg } })}
+    ${btn('excel', 'All reports', { c: 'sm', d: { what: 'financePack', key: arg } })}`);
+};
+
+// Keep the data table flat. Totals and limitations belong on their own sheet.
+function detail({ view, from, to, rows }) {
+  const chart = view === 'chart', income = view === 'income';
+  return {
+    name: views[view], table: rows.length ? {chart:'AccountList',trial:'TrialBalance',income:'IncomeStatement'}[view] : null,
+    head: ['Account code', 'Account name', 'Group', 'Lines', ...(chart ? ['Purpose'] :
+      ['Debit SGD', 'Credit SGD', 'Net SGD', ...(income ? ['Contribution SGD'] : [])]), 'From', 'To'],
+    rows: rows.map(r => [r.code, r.name, r.group, r.lines, ...(chart ? [r.purpose] :
+      [cell(r.dr), cell(r.cr), cell(r.net), ...(income ? [cell(-r.net)] : [])]), from, to])
+  };
+}
+function overview(title, reports) {
+  return { name: 'Summary', title: title + ' · Demo', head: ['Report', 'Measure', 'Count', 'SGD', 'Scope'],
+    rows: reports.flatMap(({ view, summary, scope }) => summary.map(([label, n], i) =>
+      [views[view], label, view === 'chart' ? n : '', view === 'chart' ? '' : cell(n), scope[i] || ''])) };
+}
+
+U.FILES.coa = arg => {
+  const x = report(options(arg));
+  const title = views[x.view] + ' · ' + x.from + ' to ' + x.to;
+  return ['Accounts-' + x.view + '-' + x.from + '-' + x.to, [detail(x), overview(title, [x])]];
+};
+
+U.FILES.financePack = arg => {
+  const { from, to } = options(arg);
+  // The combined export always includes all accounts in the period, even after a chart search.
+  const list = journal(from, to);
+  const reports = Object.keys(views).map(view => report({ view, from, to, query: '' }, list));
+  const tabs = U.FILES.ledger(['all', '*', from, to].join('~'))[1].filter(s => ['Ledger', 'Journal'].includes(s.name));
+  if (!list.length) tabs.push(U.journalSheet([]));
+  const totals = overview('All accounts · Full period ' + from + ' to ' + to, reports);
+  totals.rows.push(['Journal', 'Transactions', list.length, '', 'All sides of every journal in the period.']);
+  return ['Finance-' + from + '-' + to, [totals, ...reports.map(detail), ...tabs]];
+};
 })(globalThis);
 </script>
 <script>
@@ -9696,6 +9899,22 @@ const S = {
   outlets: { label: 'Outlets', table: 'Outlets', about: 'The places customers are delivered to, without address.', cols: { outlet_id: 'id|Outlet number', customer_id: PARTY.customer_id, code: 'text|Code', outlet: 'text|Outlet' }, rows: () => T('outlet').map(o => ({ outlet_id: o.id, customer_id: o.cust, code: o.code, outlet: o.name })) },
   suppliers: { label: 'Suppliers', table: 'Suppliers', about: 'The suppliers with their currency. No bank account, address or name of a person.', needs: 'cost.view', cols: { supplier_id: 'id|Supplier number', supplier: 'text|Supplier', currency: 'text|Currency' }, rows: () => T('sup').map(s => ({ supplier_id: s.id, supplier: s.name, currency: s.cur })) },
   warehouses: { label: 'Warehouses', table: 'Warehouses', about: 'The places where stock lies.', cols: { warehouse_id: 'id|Warehouse number', warehouse: 'text|Code', name: 'text|Name', country: 'text|Country' }, rows: () => T('wh').map(w => ({ ...store(w.id), name: w.name, country: w.country })) },
+  accounts: { label: 'Chart of Accounts', table: 'Accounts', needs: 'finance.manage',
+    about: 'One row per Core account, including accounts without activity. Codes are proposed aliases.',
+    cols: { account_code: 'text|Account code', account_name: 'text|Account name', account_group: 'text|Group', purpose: 'text|Purpose' },
+    rows: () => C.accountKeys.map(k => ({ account_code:C.ACCOUNT_CODES[k], account_name:C.ACCOUNTS[k][0],
+      account_group:C.ACCOUNT_GROUPS[k], purpose:C.ACCOUNTS[k][2] })) },
+  ledger: { label: 'Ledger lines', table: 'LedgerLines', needs: 'finance.manage', when: 'period',
+    about: 'One posting per line from go-live. Debit less credit gives net movement in SGD. Includes manual entries recorded here.',
+    get first() { return C.state.base; },
+    cols: { ...DAY, document:'text|Document', event:'text|Journal event', transaction:'text|Transaction',
+      account_code:'text|Account code', account_name:'text|Account name', account_group:'text|Group', warehouse:'text|Warehouse',
+      debit_sgd:'money|Debit SGD', credit_sgd:'money|Credit SGD', net_sgd:'money|Net SGD',
+      description:'text|Description', posting_route:'text|Posting route', reason_code:'text|Reason code' },
+    rows: () => U.ledgerData('all').rows.map(r => ({ ...on(r.on), document:r.ref, event:r.voucher.event, transaction:r.label,
+      account_code:r.accountCode, account_name:r.account, account_group:C.ACCOUNT_GROUPS[r.accountKey], warehouse:r.warehouse,
+      debit_sgd:Math.max(0,r.v), credit_sgd:Math.max(0,-r.v), net_sgd:r.v, description:r.meta,
+      posting_route:C.postingRoute(r.voucher), reason_code:r.reasonCode })) },
   dates: { label: 'Calendar', table: 'Dates', about: 'Every day from the first month to the end of next year.', cols: { date: 'day|Day', year: 'number|Year', quarter: 'text|Quarter', month: 'month|Month', weekday: 'text|Weekday', month_closed: 'flag|Month is closed|Its figures do not change any more' }, rows: () => { const shut = new Set(C.state.periods.filter(p => p.st === 'locked').map(p => p.m)); return Array.from({ length: days(FIRST, '2027-12-31') + 1 }, (_, n) => { const d = addDays(FIRST, n); return { date: d, year: +d.slice(0, 4), quarter: `Q${Math.ceil(+d.slice(5, 7) / 3)}`, month: d.slice(0, 7), weekday: new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }), month_closed: shut.has(monthOf(d)) }; }); } },
   status: { label: 'Taken when and by whom', table: 'Status', about: 'One row. Put it on every page you print.', cols: { taken_at: 'text|Taken at', taken_by: 'text|Taken by', role: 'text|Role|It decides which tables and columns are here', last_closed_month: 'month|Last closed month', books: 'text|The books|Whether they agree' }, rows: () => [{ taken_at: `${day(now())} ${C.stamp().slice(11, 16)}`, taken_by: C.me().name, role: C.ROLES[C.me().role], last_closed_month: C.state.periods.filter(p => p.st === 'locked').map(p => p.m.slice(0, 7)).sort().pop() || null, books: C.integrity().length || C.controlDiff() ? 'They do not agree' : 'They agree' }] },
 };
@@ -9731,7 +9950,7 @@ function excel() {
   if (C.counting().length) return page('Data for Excel', '', U.blindOf());
   const l = tables(), steps = x => H`<ol class="plain">${x.map(t => H`<li>${t}</li>`)}</ol>`;
   return page('Data for Excel', 'The tables of Alkemal Core in Excel or Power BI, for your own calculations. Nothing in Alkemal Core can be changed from there.', H`
-${U.sheets('Data for Excel', [['file', 'Take one file', panel('Take everything as one file', H`<p class="soft">One sheet for each table, as they are now. It needs no connection and no key. The file is a copy: for new figures take a new one. It is made in your browser, from the invented data of this page.</p>${form('excelFile', H`${field('First day', 'from', FIRST, { type: 'date', min: FIRST, max: now(), req: 1 })}<button class="btn go">${icon('download')}Download the file</button>`, { c: 'row', style: 'align-items:end' })}`)],
+${U.sheets('Data for Excel', [['file', 'Take one file', panel('Take everything as one file', H`<p class="soft">One sheet for each table, as they are now. It needs no connection and no key. The file is a copy: for new figures take a new one. It is made in your browser, from the invented data of this page.</p>${can('finance.manage') && H`<p>Finance includes Accounts and LedgerLines. Join them by account_code. ${link('coa','Chart of Accounts')} · ${link('coa-trial','Trial balance')} · ${link('coa-income','Profit and loss')}</p>`}${form('excelFile', H`${field('First day', 'from', FIRST, { type: 'date', min: FIRST, max: now(), req: 1 })}<button class="btn go">${icon('download')}Download the file</button>`, { c: 'row', style: 'align-items:end' })}`)],
 ['connect', 'Connect Excel', panel('Connect Excel, so that it fetches new figures itself', H`${flag('info', 'This page has no server, so there is no address to connect to and no key to make. Below stands how it goes in the real system.', 'Only in the real system')}
 <div class="scroll" tabindex="0" style="margin-top:16px"><table><tbody><tr><td>Address</td><td class="wide"><span class="mono">https://core.example.com/odata/</span><br><small>An example. The real one stands here, with a button to copy it.</small></td></tr><tr><td>User name</td><td class="wide">Your e-mail address</td></tr><tr><td>Password</td><td class="wide">A key that you make on this page, one for each computer. The password of Alkemal Core does not work there. The key only reads tables, only those your role may see, and ends by itself.</td></tr></tbody></table></div>
 <div class="cols" style="margin-top:18px"><div><h3>Excel for Windows</h3>${steps(['Make a key and copy it.', H`In Excel choose <b>Data &gt; Get Data &gt; From Other Sources &gt; From OData Feed</b>. Paste the address and press OK.`, H`Choose <b>Basic</b> on the left. Type the user name, paste the key as the password, press Connect.`, H`Tick <b>Select multiple items</b>, choose the tables you need and press <b>Load</b>.`, H`For new figures press <b>Data &gt; Refresh All</b>.`])}</div><div><h3>Power BI Desktop</h3>${steps(['Make a key and copy it.', H`Choose <b>Home &gt; Get data &gt; OData feed</b>. Paste the address and press OK.`, H`Choose <b>Basic</b> on the left. Type the user name, paste the key as the password, press Connect.`, H`Tick the tables you need and press <b>Load</b>.`, H`For new figures press <b>Home &gt; Refresh</b>.`])}</div></div>
@@ -10768,8 +10987,8 @@ ${panel('Start again', H`<p>Puts every table back to the morning of 22 December 
 ${panel('Is everything still in balance?', (() => { const bad = C.integrity(), d = C.controlDiff(); return H`<dl class="kv"><dt>Batches, cost layers and ledger</dt><dd>${bad.length ? H`<span class="chip bad">${bad[0]}</span>` : H`<span class="chip good">agree</span>`}</dd><dt>Debtor control and open invoices</dt><dd>${d ? H`<span class="chip bad">${show(d)}</span>` : H`<span class="chip good">agree</span>`}</dd></dl><p class="soft" style="margin-top:12px">Checked again each time this page opens. The real system runs the same check every night and before a month can close.</p>`; })())}</div>`); };
 
 // ---- frame ---------------------------------------------------------------------------------------------------
-const NAV = [['', [['today', 'Today'], ['ask', 'Ask the data']]], ['Inbound', [['documents', 'Documents', 'cost.view', 'docs'], ['shipments', 'Shipments', null, 'ships']]], ['Inventory', [['stock', 'Stock'], ['inventory', 'Stock report'], ['transfers', 'Transfers'], ['returns', 'Returns'], ['counts', 'Counts and write-offs']]], ['Orders', [['orders', 'Orders', null, 'orders'], ['invoices', 'Invoices'], ['deliveries', 'Deliveries'], ['platform', 'Platform month']]], ['Decide', [['approvals', 'Approvals', null, 'appr'], ['answers', 'Please have a look', 'look', 'odd'], ['warnings', 'Early warnings', null, 'sig'], ['measures', 'Measures']]], ['Finance', [['debtors', 'Debtors'], ['ledger', 'Ledger'], ['journal', 'Journal', 'margin.view'], ['close', 'Month-end and Tally'], ['own', 'Own reports'], ['excel', 'Data for Excel']]], ['Setup', [['master', 'Master data'], ['reasons','Reason codes'], ['workers', 'AI workers'], ['rules', 'Settings', 'admin'], ['log', 'Audit log']]], ['', [['words', 'Words and first day']]], ['Playground', [['tour', 'Guided tour'], ['left-out', 'What is not in here'], ['clock', 'Clock and reset']]]];
-const ICON = { reasons:'list', ledger: 'list', inventory: 'reports', answers: 'returns', warnings: 'tour', excel: 'grid', 'left-out': 'list', words: 'documents' };   // the same signs as in the menu of the system
+const NAV = [['', [['today', 'Today'], ['ask', 'Ask the data']]], ['Inbound', [['documents', 'Documents', 'cost.view', 'docs'], ['shipments', 'Shipments', null, 'ships']]], ['Inventory', [['stock', 'Stock'], ['inventory', 'Stock report'], ['transfers', 'Transfers'], ['returns', 'Returns'], ['counts', 'Counts and write-offs']]], ['Orders', [['orders', 'Orders', null, 'orders'], ['invoices', 'Invoices'], ['deliveries', 'Deliveries'], ['platform', 'Platform month']]], ['Decide', [['approvals', 'Approvals', null, 'appr'], ['answers', 'Please have a look', 'look', 'odd'], ['warnings', 'Early warnings', null, 'sig'], ['measures', 'Measures']]], ['Finance', [['debtors', 'Debtors'], ['coa', 'Chart of Accounts'], ['ledger', 'Ledger'], ['journal', 'Journal', 'margin.view'], ['close', 'Month-end and Tally'], ['own', 'Own reports'], ['excel', 'Data for Excel']]], ['Setup', [['master', 'Master data'], ['reasons','Reason codes'], ['workers', 'AI workers'], ['rules', 'Settings', 'admin'], ['log', 'Audit log']]], ['', [['words', 'Words and first day']]], ['Playground', [['tour', 'Guided tour'], ['left-out', 'What is not in here'], ['clock', 'Clock and reset']]]];
+const ICON = { coa: 'grid', reasons:'list', ledger: 'list', inventory: 'reports', answers: 'returns', warnings: 'tour', excel: 'grid', 'left-out': 'list', words: 'documents' };   // the same signs as in the menu of the system
 const PARENT = { document: 'documents', shipment: 'shipments', product: 'stock', batch: 'stock', transfer: 'transfers', count: 'counts', order: 'orders', 'new-order': 'orders', 'new-shipment': 'shipments', invoice: 'invoices', delivery: 'deliveries', debtor: 'debtors', reminder: 'debtors' };
 const badges = () => ({ docs: T('docs').filter(d => U.INBOUND.includes(d.kind) && U.waits(d)).length, ships: T('ships').filter(s => s.st === 'draft').length, orders: T('orders').filter(o => o.st === 'review').length + T('docs').filter(d => !U.INBOUND.includes(d.kind) && U.waits(d)).length, appr: T('appr').filter(x => x.st === 'pending').length, odd: C.unseen().filter(o => o.by !== S().user).length, sig: C.sum(G.Watch.warnings().filter(w => w.told.includes(C.me().role)), w => w.loud.length) });
 
@@ -11038,6 +11257,12 @@ function start(kept) {
   document.addEventListener('submit', e => {
     e.preventDefault();
     if (e.target.id === 'pform') { const a = document.querySelector('#plist a[aria-selected=true]'); if (a) go(a); return; }
+    if (e.target.dataset.do === 'journalFind') {
+      const data = new FormData(e.target), query = data.get('query').trim().slice(0,120);
+      location.hash = '#journal-' + data.get('month') + (query ? '~' + encodeURIComponent(query).replaceAll('~','%7E') : '');
+      return;
+    }
+    if (e.target.dataset.do === 'coa') { location.hash = '#' + U.coaHash(new FormData(e.target)); return; }
     if (e.target.dataset.do === 'ledger') { location.hash = '#' + U.ledgerHash(new FormData(e.target)); return; }
     if (e.target.dataset.do === 'traceBatch') { location.hash = '#batch-' + encodeURIComponent(new FormData(e.target).get('batch').trim()); return; }
     if (e.target.dataset.do === 'reportOn') { location.hash = `#inventory-${new FormData(e.target).get('on')}`; return; }
