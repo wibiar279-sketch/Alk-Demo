@@ -9505,14 +9505,61 @@ const W = G.Watch, short = d => day(d, d.slice(0, 4) !== C.state.today.slice(0, 
 const hurts = d => !d ? '' : d < C.state.today ? `was due on ${short(d)}` : d === C.state.today ? 'hurts today' : `hurts on ${short(d)}`, when = p => p.due ? H`<span class="when"><span class="chip ${p.red ? 'bad' : 'warn'}">${hurts(p.due)}</span></span>` : '';
 const sees = p => p.worth && can(p.code === 'margin' ? 'margin.view' : 'cost.view') ? H` <span class="soft">${p.worth}</span>` : '';
 /** One warning: who does it, or when it may speak again. It goes away by itself when its cause is gone. */
-const part = p => H`<div class="part"><p>${link(p.to, p.says)}${sees(p)}</p>${when(p)}${p.taken ? H`<small>${who(p.taken)} does it, said on ${short(p.takenAt.slice(0, 10))} ${p.takenAt.slice(11)}.</small>` : form('take', H`<button class="btn sm">I do this</button>`, { id: `${p.code}|${p.about}` })}
+const part = p => H`<div class="part"><p>${state(p.red ? 'Red' : 'Amber')} ${link(p.to, p.says)}${sees(p)}</p>${when(p)}${p.taken ? H`<small>${who(p.taken)} does it, said on ${short(p.takenAt.slice(0, 10))} ${p.takenAt.slice(11)}.</small>` : form('take', H`<button class="btn sm">I do this</button>`, { id: `${p.code}|${p.about}` })}
 <details><summary>Not now</summary>${form('hush', H`${field('Quiet until', 'until', '', { type: 'date', min: C.addDays(C.state.today, 1), max: C.addDays(C.state.today, 31), req: 1 })}${field('Why it can wait', 'why', '', { req: 1 })}<small>It speaks again on that day, and before it when it turns red.${p.red ? ' It is red now, so the approver or management reads your reason.' : ''}</small><button class="btn sm">Quiet until then</button>`, { id: `${p.code}|${p.about}`, c: 'stack' })}</details></div>`;
 /** A line of work on Today. What a rule found can be taken one by one. */
 const job = q => { const doing = [...new Set((q.parts || []).filter(p => p.taken).map(p => who(p.taken)))]; return H`<a class="todo ${q.mine ? '' : 'other'} ${q.red ? 'red' : ''}" href="#${q.to}"><b class="n">${q.n}</b><span><strong>${q.title}</strong><small>${q.text}${q.mine ? '' : `. ${q.who.join(' and ')}`}${doing.length ? `. ${doing.join(', ')} ${doing.length > 1 ? 'do' : 'does'} it` : ''}</small>${when(q)}</span>${U.icon('next')}</a>${q.mine && q.parts ? H`<details class="parts"><summary>${q.loud.length === 1 ? 'I do this, or not now' : `All ${q.loud.length}, one by one`}</summary>${q.loud.map(part)}</details>` : ''}`; };
+/** Reservations are real holds. An early warning by itself never reserves or releases goods. */
+function heldOrders() {
+  const units = new Map(), calledOff = C.calledOffOrders();
+  for (const r of T('res')) if (r.st === 'active') {
+    const id = get('ol', r.ol).o;
+    units.set(id, (units.get(id) || 0) + r.q);
+  }
+  const waiting = o => {
+    const order = 'order-' + o.id, i = o.inv && get('inv', o.inv);
+    if (calledOff.includes(o)) return ['R3', 'Customer called off the order', order, 'Check with the customer before releasing stock'];
+    if (C.pending('order.hand_over', o.id)) return ['R1', 'Hand-over needs approval', 'approvals', 'Review the hand-over request'];
+    if (C.isPlatform(C.cust(o.c))) return ['R3', C.heldSince(o) ? 'Collection overdue' : 'Awaiting courier', order, 'Check whether the parcel left and record the outcome'];
+    if (i && i.st === 'submitted') {
+      const free = C.pending('invoice.free_goods', i.id);
+      return ['R1', free ? 'Free goods need separate approval' : 'Invoice awaiting approval', 'approvals-' + i.id, free ? 'Decide on free goods first' : 'Review the invoice and its warnings'];
+    }
+    return ['R3', i && i.back ? 'Invoice sent back' : 'Invoice not submitted', i ? 'invoice-' + i.id : order, i && i.back ? 'Read the reason and correct the order' : 'Check the draft and request approval'];
+  };
+  return T('orders').filter(o => o.st === 'reserved' && units.has(o.id)).map(o => {
+    const [role, reason, to, next] = waiting(o);
+    return { o, units: units.get(o.id), role, reason, to, next };
+  });
+}
+function heldPanel(held) {
+  if (C.counting().length) return panel('Stock held', U.blindOf());
+  if (!held.length) return panel('Stock held', H`<p class="empty">No orders currently hold stock.</p>`);
+  const roles = [...new Set(held.map(x => x.role))];
+  return panel('Stock held', H`<p>These orders reserve ${C.many(sum(held, x => x.units), 'unit')}. Taking or silencing a warning leaves the reservation in place.</p>
+    ${roles.map(role => {
+      const rows = held.filter(x => x.role === role);
+      return H`<h3 class="sub">${C.ROLES[role]} · ${C.many(rows.length, 'order')}</h3>
+        <ul class="log">${rows.map(x => H`<li>${link('order-' + x.o.id, x.o.ref)} · ${C.many(x.units, 'unit')} · <strong>${x.reason}</strong><br>${link(x.to, x.next)}</li>`)}</ul>`;
+    })}`);
+}
 function warnings() {
-  const all = W.warnings(), now = all.filter(w => w.loud.length).sort((a, b) => b.red - a.red), role = C.me().role, still = all.flatMap(w => w.parts.filter(p => p.quiet).map(p => [w, p]));
-  return page('Early warnings', 'What is about to hurt, said to the one person who can still do something about it. Fixed rules look at the books, no AI. A warning goes when its cause is gone, nobody can delete one.', H`
-${U.sheets('Early warnings', [['now', `What stands now ${now.length || ''}`, panel('What stands now', U.roll(H`${now.length ? now.map(w => H`<div class="todo ${w.told.includes(role) ? '' : 'other'} ${w.red ? 'red' : ''}"><b class="n">${w.loud.length}</b><span><strong>${w.title}</strong><small>${w.next}. Told: ${w.told.map(r => C.ROLES[r]).join(' and ')}</small></span></div>${w.told.includes(role) ? H`<div class="parts">${w.loud.map(part)}</div>` : H`<details class="parts"><summary>${w.loud.length === 1 ? 'What it is' : `All ${w.loud.length}`}</summary><ul class="log">${w.loud.map(p => H`<li>${link(p.to, p.says)}${sees(p)}</li>`)}</ul></details>`}`) : H`<p class="empty">Nothing is about to go wrong.</p>`}${still.length ? H`<h3 class="sub">Quiet for some days</h3><ul class="log">${still.map(([w, p]) => H`<li>${w.title}: ${link(p.to, p.says)}<br><small>Until ${short(p.quiet.quiet)}. They say: “${p.quiet.why}”</small></li>`)}</ul>` : ''}`, '', 'What stands now'))],
+  const all = W.warnings(), role = C.me().role, mine = w => w.told.includes(role);
+  const now = all.filter(w => w.loud.length).sort((a, b) => b.red - a.red || mine(b) - mine(a));
+  const open = now.flatMap(w => w.loud), red = open.filter(p => p.red).length, forMe = sum(now.filter(mine), w => w.loud.length);
+  const quiet = all.flatMap(w => w.parts.filter(p => p.quiet).map(p => [w, p])), held = heldOrders();
+  const active = panel('What needs attention', H`
+    <p>${C.ROLES[role]} · <strong>${forMe} of ${open.length}</strong> active warnings for your role. Open an item to act on it. “I do this” records who is handling it.</p>
+    ${U.roll(H`${now.length ? now.map(w => H`
+      <div class="todo ${mine(w) ? '' : 'other'} ${w.red ? 'red' : ''}"><b class="n">${w.loud.length}</b>
+        <span><strong>${w.title}</strong><small>${w.next}.</small><small>${w.told.map(r => C.ROLES[r]).join(' and ')}</small></span>
+      </div>
+      ${mine(w) ? H`<div class="parts">${w.loud.map(part)}</div>` : H`<details class="parts"><summary>${w.loud.length === 1 ? 'View item' : 'View all ' + w.loud.length}</summary>
+        <ul class="log">${w.loud.map(p => H`<li>${state(p.red ? 'Red' : 'Amber')} ${link(p.to, p.says)}${sees(p)}${p.taken ? H` · ${who(p.taken)}` : ''}</li>`)}</ul></details>`}`) : H`<p class="empty">No active warnings.</p>`}
+      ${quiet.length ? H`<h3 class="sub">Quiet until later</h3><ul class="log">${quiet.map(([w, p]) => H`<li>${w.title} · ${link(p.to, p.says)}<br><small>Until ${short(p.quiet.quiet)} · ${p.quiet.why}</small></li>`)}</ul>` : ''}`, '', 'Active and quiet warnings')}`);
+  return page('Early warnings', 'Warnings clear when their cause is resolved. Open Stock held to see which orders reserve goods and who can move them forward.', H`
+    <div class="figs">${U.fig(open.length, 'Active warnings')}${U.fig(red, 'Red', 'bad')}${U.fig(open.length - red, 'Amber', 'warn')}${U.fig(quiet.length, 'Quiet until later')}</div>
+    ${U.sheets('Early warnings', [['now', 'Active warnings', active], ['held', `Stock held · ${C.many(held.length, 'order')}`, heldPanel(held)],
 ['rules', 'What the rules look for', panel('What the rules look for', H`<p class="soft">Amber goes to the first person, and stands on their page Today. Red goes to the next person too: in the real system after nine working hours, here at once.</p>${table(['Warning', 'Told, one after the other', ['Now', 1]], [...all.map(w => H`<tr><td>${w.title}<br><small>${w.next}</small></td><td>${w.chain.map(r => C.ROLES[r]).join(', then ')}</td><td class="num">${w.loud.length ? state(w.red ? 'Red' : 'Amber') : 0}</td></tr>`), ...W.ELSEWHERE.map(([t, r]) => H`<tr><td>${t}<br><small>Only in the real system</small></td><td>${C.ROLES[r]}</td><td class="num"></td></tr>`)])}`)]])}`);
 }
 
@@ -10744,6 +10791,7 @@ const save = () => { try { const now = JSON.stringify(snapshot()); localStorage.
 const $ = s => document.querySelector(s);
 
 function route() {
+  if (location.hash === '#warning') return ['warnings'];
   const h = location.hash.slice(1) || 'today', keys = Object.keys(U.screens).sort((a, b) => b.length - a.length), k = keys.find(k => h === k || h.startsWith(k + '-'));
   return k ? [k, h.length > k.length ? h.slice(k.length + 1) : undefined] : ['today'];
 }
