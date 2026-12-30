@@ -699,6 +699,11 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
 
 /* Account links also match the stock count link rule. Keep the amount columns visible. */
 .main td a[href^="#ledger-account~"]{white-space:normal;overflow-wrap:anywhere}
+
+.financeLedger .reasonReview{text-align:left;padding:12px;background:var(--sunk)}
+.financeLedger .reasonReview .row{align-items:end;flex-wrap:wrap}
+.financeLedger .reasonReview label{flex:1 1 220px;min-width:0}
+.financeLedger .ledgerReason button{margin-top:5px}
 </style>
 </head>
 <body>
@@ -6583,7 +6588,7 @@ function adjustment(customer, on, signed, offset, reason, reference, remark, ext
   const c = cust(customer).id;
   if (!isDay(on) || on < S.base || on > S.today) throw new Rule('ledger.date', 'Use an open date from go-live through today.');
   if (!Number.isSafeInteger(signed) || !signed || !filled(reason)) throw new Rule('ledger.adjustment', 'Enter a non-zero amount and a reason.');
-  if (!['opening', 'platform_fees', 'bad_debts', 'debtor_differences', 'bank_charges', 'period_cost'].includes(offset)) throw new Rule('ledger.offset', 'Select an offset account.');
+  if (!adjustmentOffsets().includes(offset)) throw new Rule('ledger.offset', 'Select an active offset account.');
   if (offset === 'opening') {
     if (on !== S.base) throw new Rule('ledger.opening', 'An opening balance belongs on the go-live date.');
     if (T('ar').some(e => e.c === c && (e.on < S.base || e.kind === 'opening' || e.offset === 'opening'))) throw new Rule('ledger.opening', 'This customer already has a ledger before go-live or an opening balance.');
@@ -6920,10 +6925,82 @@ const ACCOUNT_CODES = Object.freeze({
   commission: '6000', platform_fees: '6010', free_goods: '6030', period_cost: '6100',
   bad_debts: '6200', debtor_differences: '6210', bank_charges: '6300'
 });
-const accountKeys = Object.freeze(Object.keys(ACCOUNT_CODES).sort((a,b) => ACCOUNT_CODES[a].localeCompare(ACCOUNT_CODES[b])));
-const accountLabel = key => ACCOUNT_CODES[key] + ' · ' + ACCOUNTS[key][0];
-const category = {1:'Assets', 2:'Liabilities', 3:'Equity', 4:'Income', 5:'Cost of goods', 6:'Operating expenses'};
-const ACCOUNT_GROUPS = Object.freeze(Object.fromEntries(accountKeys.map(k => [k, category[ACCOUNT_CODES[k][0]]])));
+const category = {1:'Assets', 2:'Liabilities', 3:'Equity', 4:'Income', 5:'Cost of goods', 6:'Operating expenses', 7:'Other expenses', 8:'Tax expenses'};
+const tallyGroups = {
+  bank:'Bank Accounts', debtors:'Sundry Debtors', stock:'Stock-in-Hand', stock_provision:'Current Assets',
+  gst_input:'Duties & Taxes', gst_waiting:'Current Assets', gst_unclaimed:'Current Assets', queries:'Current Assets',
+  creditors:'Sundry Creditors', clearing:'Current Liabilities', gst_output:'Duties & Taxes', opening:'Suspense A/c',
+  sales_b2b:'Sales Accounts', sales_marketplace:'Sales Accounts', delivery:'Direct Incomes'
+};
+// Finance edits the display catalogue in its sandbox. The posting engine and tallyFiles
+// keep the original system keys, Tally ledger names and account descriptions.
+const defaults = Object.fromEntries(Object.entries(ACCOUNTS).map(([key, [name, type, description]]) => {
+  const code = ACCOUNT_CODES[key], group = tallyGroups[key] || (code[0] === '5' ? 'Direct Expenses' : 'Indirect Expenses');
+  return [key, { code, name, type, description, group, active:true, version:0 }];
+}));
+let cachedChart;
+function accountChart() {
+  const changes = S?.accountChanges;
+  if (cachedChart && cachedChart.changes === changes) return cachedChart;
+  const rows = {}, codes = {}, labels = {}, groups = {};
+  for (const [key, record] of Object.entries({ ...defaults, ...changes })) {
+    const base = Object.hasOwn(defaults, key) ? defaults[key] : null;
+    if (!base && !/^custom_[1-9]\d*$/.test(key)) continue;
+    const code = base?.code || record.code, type = base?.type || record.type;
+    rows[key] = Object.freeze({ ...record, code, type, key, system:!!base, tallyName:key === 'opening' ? '' : base?.name || '' });
+    codes[key] = code;
+    groups[key] = category[code[0]];
+    labels[key] = Object.freeze([record.name, type, record.description]);
+  }
+  const keys = Object.keys(rows).sort((a,b) => codes[a].localeCompare(codes[b]));
+  cachedChart = { changes, rows:Object.freeze(rows), keys:Object.freeze(keys), codes:Object.freeze(codes),
+    labels:Object.freeze(labels), groups:Object.freeze(groups) };
+  return cachedChart;
+}
+const accountLabel = key => {
+  const row = accountChart().rows[key];
+  return row.code + ' · ' + row.name;
+};
+const adjustmentOffsets = () => ['debtor_differences','platform_fees','bad_debts','bank_charges','period_cost','opening']
+  .filter(key => accountChart().rows[key].active);
+const accountLocked = key => Object.hasOwn(defaults, key) ||
+  entries(S.base, S.today).some(e => e.lines.some(([k]) => k === key)) ||
+  S.periods.some(p => Object.hasOwn(p.snap?.journal || {}, key));
+function saveAccount({ operation, key = '', version, code, name, type, group, description = '' }) {
+  need('finance.manage');
+  if (counting().length) throw new Rule('count.blind','Hand in the stock count before changing the chart of accounts.');
+  const { rows } = accountChart(), list = Object.values(rows);
+  const adding = operation === 'add', old = Object.hasOwn(rows, key) ? rows[key] : null;
+  if (typeof key !== 'string' || (adding ? !!key : !old)) throw new Rule('coa.key', 'Choose a valid account.');
+  if (old && String(version) !== String(old.version)) throw new Rule('coa.changed', 'This account has changed. Reopen it before saving.');
+  let next, what;
+  if (adding || operation === 'edit') {
+    const clean = v => typeof v === 'string' ? v.trim().replace(/\s+/g,' ') : '';
+    code = clean(code); name = clean(name); group = clean(group); description = clean(description);
+    if (old && (old.code !== code || old.type !== type) && accountLocked(key))
+      throw new Rule('coa.locked', 'The code and type of a system or posted account are fixed.');
+    if (!/^[1-8]\d{3}$/.test(code)) throw new Rule('coa.code', 'Enter four digits starting with 1 to 8.');
+    if (type !== ({1:'asset',2:'liability',3:'equity',4:'income'}[code[0]] || 'expense'))
+      throw new Rule('coa.type', 'Use 1 for assets, 2 for liabilities, 3 for equity, 4 for income and 5 to 8 for expenses.');
+    if (!name || Array.from(name).length > 120) throw new Rule('coa.name', 'Enter an account name of up to 120 characters.');
+    if (!group || Array.from(group).length > 80) throw new Rule('coa.group', 'Enter a Tally group of up to 80 characters.');
+    if (Array.from(description).length > 255) throw new Rule('coa.description', 'Use up to 255 characters for the description.');
+    if (list.some(r => r.key !== key && (r.code === code || low(r.name) === low(name))))
+      throw new Rule('coa.duplicate', 'That code or name is already in use. Check inactive accounts too.');
+    if (adding) key = 'custom_' + (list.filter(r => !r.system).length + 1);
+    next = { code, name, type, group, description, active:old?.active ?? true };
+    what = adding ? 'Added' : 'Edited';
+  } else if (operation === 'deactivate' || operation === 'reactivate') {
+    const active = operation === 'reactivate';
+    if (old.active === active) throw new Rule('coa.changed', 'The account already has this status.');
+    next = { code:old.code, name:old.name, type:old.type, group:old.group, description:old.description, active };
+    what = active ? 'Reactivated' : 'Deactivated';
+  } else throw new Rule('coa.action', 'Choose a valid account action.');
+  next.version = (old?.version || 0) + 1;
+  S.accountChanges = { ...S.accountChanges, [key]: next };
+  audit(what + ' account ' + (old && old.code !== next.code ? old.code + ' → ' : '') + next.code, 'coa');
+  return accountChart().rows[key];
+}
 const postingRoute = e => e.by === 'core' ? 'For Tally export' : e.by === 'before' ? 'Brought forward' : 'Tally · manual entry required';
 const ENTRY_KINDS = { adjustment: 'Adjustments', invoice: 'Invoices', cancelled: 'Cancelled', credit_note: 'Credit notes', debit_note: 'Debit notes', bad_debt: 'Bad debts', platform_out: 'Platform goods out', dispatch: 'Goods out', return: 'Returns', goods_in: 'Goods in', late_cost: 'Late cost', transfer: 'Transfers', write_off: 'Written off', count: 'Counts', receipt: 'Payments', receipt_rev: 'Payments reversed', refund: 'Refunds', supplier_bill: 'Supplier bills', supplier_credit: 'Supplier credits', cost_bill: 'Freight and storage bills', opening: 'Opening balances' };
 const TAX_BOX = { SR: 1, ZR: 2, OS: 0 };
@@ -7037,7 +7114,7 @@ function clearing(to) {
   return { rows, total: sum(rows, r => r.open) };
 }
 /** Debit and credit per account, 4 decimals. */
-const trial = list => { const t = {}; list.forEach(e => e.lines.forEach(([a, v]) => { const r = t[a] = t[a] || { a, dr: 0, cr: 0 }; if (v > 0) r.dr += v; else r.cr -= v; })); return Object.keys(ACCOUNTS).filter(k => t[k]).map(k => t[k]); };
+const trial = list => { const t = {}; list.forEach(e => e.lines.forEach(([a, v]) => { const r = t[a] = t[a] || { a, dr: 0, cr: 0 }; if (v > 0) r.dr += v; else r.cr -= v; })); return Object.keys(accountChart().labels).filter(k => t[k]).map(k => t[k]); };
 function integrity() {
   const out = [], m = {}, at = (p, w) => m[`${p}|${w}`] = m[`${p}|${w}`] || { lots: 0, layers: 0, ledger: 0, lv: 0, gv: 0 };
   T('lots').forEach(l => { at(l.p, l.w).lots += l.q; });
@@ -7145,7 +7222,10 @@ function moveTo(d) {
 G.Core = { Rule, below, reasonGroups, reasonList, saveReason, offerReasons, validateReason, usedReason, get creditCodes() { return standaloneCredits(); }, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, get adjustmentCodes() { return offerReasons('adjust'); }, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   saveReport, assertLast, deliveryLeft, prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, handInIt, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment, amendShipment, cancelShipment, noFreight, live,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, stillHere, setAside, maybeAlong, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, updateHead, removeLine, lineBlocker, holdUntil, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, deliveryOf, stillThere, refusals, stillOut, onTheWay, withoutPaper, refusedOut, unproven, recordDelivery, addPaper, takeDeliveryBack, decide,
-  requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles, ACCOUNTS, ACCOUNT_CODES, ACCOUNT_GROUPS, accountKeys, accountLabel, postingRoute, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
+  requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles,
+  get ACCOUNTS() { return accountChart().labels; }, get ACCOUNT_CODES() { return accountChart().codes; },
+  get ACCOUNT_GROUPS() { return accountChart().groups; }, get accountKeys() { return accountChart().keys; },
+  get accountMaster() { return accountChart().rows; }, accountLabel, accountLocked, adjustmentOffsets, saveAccount, postingRoute, ENTRY_KINDS, F5, TAX, rateOf, setTax, setDeliveryFee, beforeGst, requestReversal, supplierBill, billDate, netRealisable, entries, gstBoxes, clearing, trial, moveTo, promise, lessCredit, requestRefund, takePrices, gstOn, tooEarly, costStillOut, lastCost, fromNowhere, freeWaits, askFree, PARTIES, openClaim, openOnes, lastDay, toldThem, postingDate, isDay, many, plain, CURRENCIES, ownEstimate, refreshBooks, creditable, stake,
   setRate, askRate, together, billTwin, dispute, daysDisputed, longDisputes, DISPUTE_DAYS, piecesIn, placesIn, portalState, whereOff, hear, calledOff, openCall, calledOffOrders, platformNews, askOrder, orderDoubts, unknownPlace, alone, handOver, heldSince, unanswered, stillHeld, letGo, askLost, remindedLately, askChange, withdraw,
   arrive, offTruck, onRoad, stopBatch, stopped, askLift, oldReturn, leftOut, trace, whoHas, recalls, counting, aboutCount, batchKey, entered, doubt, settled, answering, saysWhy, askedOn, unseen, seeAnswer, payee, payeeOf, partyOf, accountsOf, strangeAccount, keepAccount, notToPay, permit, inOurName, waitingGst, whyWaits, stands, askBillBack, billCredit, billName, goodsOf, askReceiptBack, receiptStuck, loose, firmOf, num };
 })(globalThis);
@@ -8468,7 +8548,7 @@ function reasonMaster(selected) {
     <section class="panel"><div class="row between"><h2>${g.name}</h2><span>${owner} · ${Object.keys(C.offerReasons(kind)).length} of 12 active choices</span></div>
       ${may ? form('saveReason',H`${controls('add')}${field('New reason','words','',{req:1})}
         ${g.debit.length>0 && H`<label class="tick"><input name="debit" type="checkbox" value="1">Allow on debit</label>`}<button class="btn go">Add reason</button>`,{c:'row'}) : H`<p>Read only. ${owner} maintains this list.</p>`}
-      <p class="soft">Codes are assigned automatically. Disabled reasons stay on previous transactions. Only unused custom descriptions can be edited.</p>
+      <p class="soft">New list items receive a code automatically. Select the reason on the source transaction before submitting. Once posted, check the code in Finance → Ledger. Disabled reasons stay on previous transactions. Only unused custom descriptions can be edited.</p>
       ${table(['Code','Description',...(g.debit.length?['Side']:[]),'Status','Actions'],rows.map(r=>H`<tr><td><b class="mono">${r.code}</b></td><td>${r.words}
         ${may && !r.builtin && !r.used && H`<details><summary>Edit description</summary>${form('saveReason',H`${controls('rename',r)}${field('Description','words',r.words,{req:1})}<button class="btn sm">Save</button>`,{c:'row'})}</details>`}</td>
         ${g.debit.length>0 && H`<td>${r.debit?'Debit or credit':'Credit'}</td>`}<td>${r.automatic?'Automatic':r.off?'Inactive':'Active'}</td><td>
@@ -9140,7 +9220,7 @@ function customerTools(key, paymentTarget) {
       ${U.form('ledgerAdjust', H`<p class="soft">This changes the customer balance without adding an invoice or tax. Use an invoice for a taxable credit or debit note. An opening belongs on ${day(S.base)} and is allowed once per new customer.</p>
       <div class="fields">${select('Side','side',[['debit','Debit · customer owes more'],['credit','Credit · customer owes less']])}
       ${field('Amount, SGD','amount','',{dec:1, req:1})}${field('Effective date','on',S.today,date)}
-      ${select('Offset in Tally','offset',['debtor_differences','platform_fees','bad_debts','bank_charges','period_cost','opening'].map(k => [k,C.accountLabel(k)]))}
+      ${select('Offset in Tally','offset',C.adjustmentOffsets().map(k => [k,C.accountLabel(k)]),'',{req:1,blank:'Choose an active account'})}
       ${field('Unique reference','reference','')}${field('External invoice, if any','external','')}
       ${select('Reason code','reasonCode',Object.entries(C.adjustmentCodes).map(([k,v]) => [k, k+' · '+v]),'',{ blank:'Choose a code', req:1 })}
       ${field('Reason','why','',{req:1 })}${field('Remark','remark','')}</div><button class="btn go">Record adjustment</button>`, {id:c.id,c:'stack'})}</details></section>`;
@@ -9303,7 +9383,7 @@ U.FILES.financeReport = arg => {
 // Posting channel, receipt provenance and entered reasons are separate facts.
 // Never infer a reason code from a free-text note or a receipt from a bank balance.
 const payments = new Set(['receipt', 'receipt_rev', 'refund']);
-const exceptional = new Set(['adjustment','cancelled','reversal','bad_debt','credit_note','debit_note','refund','receipt_rev',
+const exceptional = new Set(['transfer','transfer_in','transfer_out','adjustment','cancelled','reversal','bad_debt','credit_note','debit_note','refund','receipt_rev',
   'return','customer_return','sale_reversal','write_off','disposal','count','count_adjust','supplier_credit','late_cost',
   'status_in','status_out','transfer_cost','cost_trueup','cogs_trueup','free_issue']);
 const seedReceipts = G.SEED.t.rcpt;
@@ -9347,14 +9427,67 @@ function evidence(row, stock = false) {
     } else if (['cancelled','reversal'].includes(kind)) {
       const i = match(T('inv'), i => i.no === ref);
       if (i) items.push(match(T('appr'), a => a.a === 'invoice.cancel' && a.d === i.id && a.st === 'approved'));
-    } else items.push(...T('moves').filter(m => m.ref === ref && m.on === on));
+    } else items.push(...T('moves').filter(m => {
+      if (m.ref !== ref || m.on !== on) return false;
+      // A separate freight posting can carry the exact same reference and date.
+      if (kind === 'transfer') return m.q && ['transfer_in','transfer_out'].includes(m.t);
+      if (kind === 'late_cost') return !m.q || ['transfer_cost','cogs_trueup','cost_trueup'].includes(m.t);
+      if (kind === 'write_off') return m.t === 'disposal' && m.q;
+      if (kind === 'count') return m.t === 'count_adjust' && m.q;
+      if (kind === 'return') return m.q && ['customer_return','free_issue'].includes(m.t);
+      return true;
+    }));
     if (['transfer','transfer_in','transfer_out'].includes(kind)) items.push(match(T('trf'), t => t.ref === ref));
   }
   const join = fn => [...new Set(items.filter(Boolean).map(fn).filter(Boolean))].join(' · ');
   const reasonCode = join(x => x.reasonCode || x.reason_code);
   const reasonText = join(x => x.why || x.reason || (x.a && x.b && x.note));
   const special = !ordinary && (exceptional.has(kind) || !!reasonCode || !!reasonText);
+  const e = row.voucher || row;
+  const review = e.event && C.state.reasonReviews?.[e.event];
+  if (!reasonCode && review && review.date === e.date && review.kind === e.kind) {
+    const details = [reasonText, 'Finance review', review.label, review.note, review.actor, review.at].filter(Boolean);
+    return {payment, reasonCode:review.code, reasonText:details.join(' · '), special:true, reviewed:true};
+  }
   return { payment, reasonCode, reasonText, special };
+}
+
+// Keep a late review outside the accounting record. A new code must be valid for this
+// specific operation, date and debit/credit side, including after an old tab is reopened.
+const reasonLists = {transfer:'transfer', return:'return', write_off:'write_off', count:'count',
+  cancelled:'cancel', credit_note:'note', debit_note:'note', adjustment:'adjust'};
+function reviewOptions(e) {
+  if (!e || e.by === 'before' || !Object.hasOwn(reasonLists,e.kind)) return null;
+  const debit = e.kind === 'debit_note' || (e.kind === 'adjustment' && e.lines.some(([k,v]) => k==='debtors' && v>0));
+  return C.offerReasons(reasonLists[e.kind],debit);
+}
+U.assignReason = ({event,on,code,note}) => {
+  C.need('finance.manage');
+  if (C.counting().length) throw new C.Rule('count.blind','Hand in the stock count first.');
+  const e = match(C.entries(C.state.base,C.state.today), v => v.event === event && v.date === on);
+  const options = reviewOptions(e);
+  if (!options || evidence(e).reasonCode) throw new C.Rule('ledger.reason','Only a missing reason on an eligible transaction can be assigned.');
+  C.assertOpen(on);
+  if (!Object.hasOwn(options,code)) throw new C.Rule('ledger.code','Choose an active reason for this transaction type.');
+  note = String(note || '').trim();
+  if (note.length < 4 || note.length > 300) throw new C.Rule('ledger.evidence','Describe the source checked in 4 to 300 characters.');
+  const actorName = C.state.user===9001 ? 'UAT Super User' : actor(C.state.user);
+  (C.state.reasonReviews ||= {})[event] = {date:on,kind:e.kind,code,label:options[code],note,actor:actorName,at:C.stamp()};
+  C.usedReason(code);
+  C.audit('Finance review · '+e.ref+' · '+code+' · '+note, route('all','*',on,on,e.ref));
+  return {ok:code+' recorded on all '+e.lines.length+' lines of '+e.ref+'. Amounts are unchanged.'};
+};
+function reviewForm(e,options,i,cols) {
+  return H`<tr id="review-${i}" hidden><td colspan="${cols}">
+    <form data-do="assignReason" class="panel reasonReview">
+      <h3>Assign reason to ${e.ref} · ${day(e.date)}</h3>
+      <p>Check the source document first. This review applies once to all ${e.lines.length} lines. It preserves the original document and amounts.</p>
+      <input type="hidden" name="event" value="${e.event}"><input type="hidden" name="on" value="${e.date}">
+      <div class="row">${select('Reason code','code',Object.entries(options).map(([k,t])=>[k,k+' · '+t]),'',{blank:'Choose a reason',req:1})}
+      <label>Source checked and reason<input name="note" minlength="4" maxlength="300" placeholder="Document and finding" required></label>
+      <button class="btn go">Save reason</button></div>
+    </form></td></tr>`;
+
 }
 const traceHead = ['Receipt source', 'Method', 'Bank reference', 'Current allocations SGD', 'Special', 'Recorded reason', 'Reason code'];
 function traceCells({reasonCode, reasonText, special, payment:p}) {
@@ -9419,7 +9552,7 @@ function data(arg = '') {
     if (!cache.has(id)) cache.set(id, evidence(r, stock));
     Object.assign(r, cache.get(id));
   }
-  const codes = [...new Set(all.map(r => r.reasonCode).filter(Boolean))].sort();
+  const codes = [...new Set(all.flatMap(r => r.reasonCode.split(' · ')).filter(Boolean))].sort();
   const reasons = [['special','Special only'],['missing','Missing code'],...codes.map(s => [s,s])];
   const reason = reasons.some(([code]) => code === reasonFilter) ? reasonFilter : '';
   // No invented opening for bank, creditors or the other accounts maintained externally.
@@ -9449,7 +9582,7 @@ function data(arg = '') {
   const kind = kinds.some(([k]) => k === type) ? type : '';
   const sites = stock ? T('wh').map(w => [w.code, w.name]) : [], site = sites.some(([s]) => s === wh) ? wh : '';
   // Apply filters AFTER computing the balances. They must not change the books.
-  const include = r => !reason || (reason === 'special' ? r.special : reason === 'missing' ? r.special && !r.reasonCode : reason === r.reasonCode);
+  const include = r => !reason || (reason === 'special' ? r.special : reason === 'missing' ? r.special && !r.reasonCode : r.reasonCode.split(' · ').includes(reason));
   const exactCode = !stock && !customer && C.accountKeys.some(k => C.ACCOUNT_CODES[k] === query);
   const found = rows.filter(r => include(r) && (!site || r.site === site) && (!kind || r.kind === kind) &&
     (exactCode ? r.accountCode === query : [r.ref, r.meta, r.info, r.refs, r.label, r.site, r.accountCode, r.account, r.reasonCode, r.reasonText, r.payment?.method, r.payment?.bank, r.payment?.origin,
@@ -9534,7 +9667,11 @@ function ledger(arg = '') {
     'Only transactions from this app are included. The opening from Tally is unknown, so this view shows cumulative movement for this period.';
   const header = ['Date', 'Reference', ...(mixed ? ['Account'] : []), 'Transaction', ...(stock ? ['Warehouse', 'Batch', ['In', 1], ['Out', 1], ['Lot balance', 1], ['Value SGD', 1]] :
     [['Debit SGD', 1], ['Credit SGD', 1], ...(mixed ? [] : [[known ? 'Balance SGD' : 'Movement to date', 1]])]), 'Reason code'];
-  const detail = (r, i) => H`<tr><td>${day(r.on)}</td>
+  const detail = (r, i) => {
+    const options = r.special && !r.reasonCode && reviewOptions(r.voucher);
+    const locked = options && C.state.periods.some(p => p.st==='locked' && p.m.slice(0,7)>=r.voucher.date.slice(0,7));
+    const editable = options && !locked && !C.counting().length;
+    return H`<tr><td>${day(r.on)}</td>
     <td><b class="mono">${r.ref}</b>
       ${r.voucher && H`<button class="btn sm" type="button" data-ledger-line="${i}" aria-expanded="false" aria-controls="voucher-${i}">View journal</button>`}</td>
     ${mixed && H`<td class="accountName">${link(route('account',r.accountKey,from,to),C.accountLabel(r.accountKey))}</td>`}
@@ -9545,13 +9682,17 @@ function ledger(arg = '') {
       ${stock && H`<details><summary>Cost source</summary><small>${r.by} · ${r.at}</small>${r.siteRef && H`<br><small>Units → balance · ${r.siteRef}</small>`}</details>`}</td>
     ${stock ? H`<td>${r.site}</td><td>${r.info && link('batch-' + encodeURIComponent(r.info),r.info)}</td><td class="num">${r.q > 0 && r.q}</td><td class="num">${r.q < 0 && -r.q}</td><td class="num">${r.after ?? '—'}</td><td class="num">${exact(r.value)}</td>` :
       H`<td class="num">${r.v > 0 && exact(r.v)}</td><td class="num">${r.v < 0 && exact(-r.v)}</td>${!mixed && H`<td class="num">${balanceDetail(r,known)}</td>`}`}
-    <td class="ledgerReason">${r.reasonCode || (r.special ? H`<b>Not recorded</b>` : H`<abbr title="No reason code expected">N/A</abbr>`)}${r.reasonText && H`<br><small>${r.reasonText}</small>`}</td>
-    </tr>${r.voucher && H`<tr hidden id="voucher-${i}"><td colspan="${header.length}">${U.journalEntry(r.voucher)}</td></tr>`}`;
+    <td class="ledgerReason">${r.reasonCode || (r.special ? H`<b>Not recorded</b>` : H`<abbr title="No reason code expected">N/A</abbr>`)}${r.reasonText && H`<br><small>${r.reasonText}</small>`}
+      ${editable ? H`<br><button class="btn sm" type="button" data-review-line="${i}" aria-expanded="false" aria-controls="review-${i}">Assign reason</button>`
+      : r.special && !r.reasonCode && H`<br><small>${locked?'Period closed':'Check source'}</small>`}</td>
+    </tr>${editable && reviewForm(r.voucher,options,i,header.length)}${r.voucher && H`<tr hidden id="voucher-${i}"><td colspan="${header.length}">${U.journalEntry(r.voucher)}</td></tr>`}`;
+  };
   const missing = found.filter(r => r.special && !r.reasonCode).length;
   const missingLink = reason === 'missing' ? link(route(mode,key,from,to,query,kind,site),'Clear missing reason code filter') :
     missing > 0 && link(route(mode,key,from,to,query,kind,site,'missing'),missing + (missing === 1 ? ' line missing a reason code' : ' lines missing a reason code'));
   const summary = H`<div class="row between ledgerSummary"><b>${title}</b><span class="soft">${found.length} of ${rows.length} lines${found.length !== rows.length && ' · Totals cover the full period'}</span>
     ${missingLink} ${link('master-reasons-adjust','Reason codes')}
+    <details class="ledgerHelp"><summary>When to assign</summary>Choose the code on the original transaction before submission. If approval is required the code follows the approved posting. To classify an older uncoded entry, check the source and use Assign reason in an open month. A transfer and its late cost are separate events. Check source means there is no matching list for this posting or a stock count is in progress.</details>
     <details class="ledgerHelp"><summary>Guide</summary>${help} N/A means no code is expected for an ordinary entry. Not recorded means a special entry lacks a code. Source notes are shown separately. Amounts in SGD. Tally import is unconfirmed.</details></div>`;
   const body = H`<div class="financeLedger">${head}${summary}${figures}${balanceGuide(x)}
     ${customer && customerTools(key,arg.split('~')[8])}${stock && stockExtras(x)}
@@ -9570,33 +9711,41 @@ U.screens.ledger = ledger;
 })(globalThis);
 </script>
 <script>
-/* Read-only Finance views of the same accounts and journal as Ledger. */
+/* Finance maintains the display chart. The journal, Ledger and Tally keep their account keys. */
 (function chartOfAccounts(G) {
 'use strict';
 const C = G.Core, U = G.UI;
 const { H, page, panel, table, field, fig, flag, link, btn } = U;
 const views = { chart: 'Chart of Accounts', trial: 'Trial balance', income: 'Profit and loss' };
+const types = { asset:'Asset', liability:'Liability', equity:'Equity', income:'Income', expense:'Expense' };
+const statuses = [['active','Active'],['inactive','Inactive']];
 const money = n => n % 100 ? C.fixed(n, 4).replace(/\B(?=(\d{3})+\.)/g, ',') : C.show(n / 100);
 const cell = n => C.fixed(n, 4);
-const route = (view, from, to, query = '') => 'coa-' + [view, from, to, query].map(v => encodeURIComponent(v || '').replaceAll('~', '%7E')).join('~');
-U.coaHash = data => route(...['view', 'from', 'to', 'query'].map(k => data.get(k)));
+const route = (view, from, to, query = '', status = '', editor = '') =>
+  'coa-' + [view, from, to, query, ...(status || editor ? [status] : []), ...(editor ? [editor] : [])]
+    .map(v => encodeURIComponent(v || '').replaceAll('~', '%7E')).join('~');
+U.coaHash = data => route(...['view', 'from', 'to', 'query', 'status'].map(k => data.get(k)));
 
 function options(arg = '') {
   C.need('finance.manage');
+  if (C.counting().length) throw new C.Rule('count.blind','Hand in the stock count before reviewing the chart of accounts.');
   const { base, today } = C.state;
-  const [view = 'chart', from = base, to = today, raw = ''] = (arg || 'chart').split('~');
+  const [view = 'chart', from = base, to = today, raw = '', filter = '', editor = ''] = (arg || 'chart').split('~');
   if (!Object.hasOwn(views, view) || !C.isDay(from) || !C.isDay(to) || from < base || to > today || from > to)
     throw new C.Rule('coa.range', 'Choose a valid period from ' + C.day(base) + ' to ' + C.day(today) + '.');
   let query = '';
   if (view === 'chart') {
     try { query = decodeURIComponent(raw).trim().slice(0, 120); } catch { throw new C.Rule('coa.query', 'Check the search text.'); }
   }
-  return { view, from, to, query };
+  const status = view === 'chart' && statuses.some(([s]) => s === filter) ? filter : '';
+  if (editor && (view !== 'chart' || (editor !== 'add' && !Object.hasOwn(C.accountMaster, editor))))
+    throw new C.Rule('coa.key', 'Choose an account to edit.');
+  return { view, from, to, query, status, editor };
 }
 
 // As in Ledger, assemble the full document first, then filter by its posting date.
 const journal = (from, to) => C.entries(C.state.base, to).filter(e => e.date >= from);
-function report({ view, from, to, query }, list = journal(from, to)) {
+function report({ view, from, to, query, status, editor }, list = journal(from, to)) {
   const events = view === 'income' ? list.filter(e => e.by !== 'before' && e.kind !== 'opening') : list;
   const counts = new Map();
   for (const e of events) for (const [key] of e.lines) {
@@ -9604,13 +9753,16 @@ function report({ view, from, to, query }, list = journal(from, to)) {
     counts.set(key, (counts.get(key) || 0) + 1);
   }
   const amounts = new Map(C.trial(events).map(r => [r.a, r]));
+  const exactCode = C.accountKeys.some(key => C.ACCOUNT_CODES[key] === query);
   const rows = C.accountKeys.map(key => {
     const [name, type, purpose] = C.ACCOUNTS[key];
     const { dr = 0, cr = 0 } = amounts.get(key) || {};
-    return { key, name, type, purpose, code: C.ACCOUNT_CODES[key], group: C.ACCOUNT_GROUPS[key],
+    const record = C.accountMaster[key];
+    return { key, name, type, purpose, code: C.ACCOUNT_CODES[key], group: C.ACCOUNT_GROUPS[key], record,
       lines: counts.get(key) || 0, dr, cr, net: dr - cr };
   }).filter(r => view === 'income' ? ['income', 'expense'].includes(r.type) :
-    !query || C.low([r.code, r.name, r.group].join(' ')).includes(C.low(query)));
+    (!status || r.record.active === (status === 'active')) &&
+      (exactCode ? r.code === query : !query || C.low([r.code, r.name, r.group, r.record.group, r.record.tallyName, r.type, r.purpose].join(' ')).includes(C.low(query))));
   const dr = C.sum(rows, r => r.dr), cr = C.sum(rows, r => r.cr);
   const income = C.sum(rows, r => r.type === 'income' ? -r.net : 0);
   const expenses = C.sum(rows, r => r.type === 'expense' ? r.net : 0);
@@ -9618,11 +9770,31 @@ function report({ view, from, to, query }, list = journal(from, to)) {
     view === 'trial' ? [['Debit', dr], ['Credit', cr], ['Difference', dr - cr]] :
     [['Income', income], ['Expenses', expenses], ['Contribution', income - expenses]];
   const scope = {
-    chart: ['Read only. Codes are proposed aliases.', 'Tally names remain unchanged.'],
+    chart: ['System codes are proposed aliases.', 'Tally names remain unchanged.'],
     trial: ['Core activity only. Period movements, all routes.', 'Includes manual and opening entries recorded here.', 'Excludes external balances.'],
     income: ['Core activity only. Income less expenses recorded here.', 'Excludes opening entries and unbilled platform revenue.', 'Costs recorded only in Tally are also excluded.']
   }[view];
-  return { view, from, to, query, rows, summary, scope };
+  return { view, from, to, query, status, editor, rows, summary, scope };
+}
+
+function accountEditor(key, back) {
+  const adding = key === 'add', row = adding ? {} : C.accountMaster[key];
+  const fixed = !adding && C.accountLocked(key);
+  return panel(adding ? 'Add account' : 'Edit account', U.form('saveAccount', H`
+    <input type="hidden" name="operation" value="${adding ? 'add' : 'edit'}">
+    ${!adding && H`<input type="hidden" name="key" value="${key}"><input type="hidden" name="version" value="${row.version}">`}
+    <div class="fields">
+      <label>Account code<input name="code" inputmode="numeric" required maxlength="4" pattern="[1-8][0-9]{3}" placeholder="Four digits" value="${row.code}" ${fixed && H`readonly`}></label>
+      <label>Account name<input name="name" required maxlength="120" value="${row.name}"></label>
+      ${fixed ? H`<label>Account type<input readonly value="${types[row.type]}"></label><input type="hidden" name="type" value="${row.type}">` :
+        U.select('Account type','type',Object.entries(types),row.type,{blank:'Choose type',req:1})}
+      <label>Tally group<input name="group" required maxlength="80" value="${row.group}"></label>
+    </div>
+    <label>Description (optional)<input name="description" maxlength="255" value="${row.description}"></label>
+    <small>${fixed ? 'System and posted accounts keep their code and type.' : 'First digit · 1 Assets · 2 Liabilities · 3 Equity · 4 Income · 5–8 Expenses.'}
+      ${row.system ? row.tallyName && H`Tally ledger · ${row.tallyName}. Its name stays unchanged.` : 'Custom accounts do not change automatic posting rules or Tally exports.'}</small>
+    <div class="row"><button class="btn go">${adding ? 'Save account' : 'Save changes'}</button>${link(back,'Cancel')}</div>`,
+    {c:'stack'}));
 }
 
 U.screens.coa = (arg = '') => {
@@ -9633,29 +9805,39 @@ U.screens.coa = (arg = '') => {
     if (!(e instanceof C.Rule)) throw e;
     return page(views.chart, '', panel('', H`<p>${e.message}</p>${link('coa', 'Reset filters')}`));
   }
-  const { view, from, to, query, rows, summary, scope } = x;
+  const { view, from, to, query, status, editor, rows, summary, scope } = x;
   const chart = view === 'chart', income = view === 'income';
+  const edit = key => route('chart', from, to, query, status, key);
   const range = { type: 'date', min: C.state.base, max: C.state.today, req: 1 };
   const tabs = H`<nav class="tabs wrap" aria-label="Account reports">${Object.entries(views).map(([k, label]) =>
     H`<a href="#${route(k, from, to)}" ${view === k && H`aria-current="page"`}>${label}</a>` )}</nav>`;
   const controls = H`<form class="ledgerFilters" data-do="coa"><input type="hidden" name="view" value="${view}">
     ${chart && field('Find account', 'query', query, { ph: 'Code, name or group' })}
+    ${chart && U.select('Status','status',statuses,status,{blank:'All statuses'})}
     ${field('From', 'from', from, range)}${field('To', 'to', to, range)}
-    <div class="row"><button class="btn go">Apply</button>${link('coa-' + view, 'Reset')}</div></form>`;
+    <div class="row"><button class="btn go">Apply</button>${link('coa-' + view, 'Reset')}
+      ${chart && !editor && H`<a class="btn" href="#${edit('add')}">Add account</a>`}</div></form>`;
   const figures = chart ? H`<div class="row ledgerSummary"><b>${rows.length} of ${C.accountKeys.length} accounts</b>
     <span class="soft">${summary[1][1]} ledger lines in this period</span></div>` :
     H`<div class="figs">${summary.map(([label, n]) => fig(money(n), label + ' · SGD',
       (label === 'Difference' && n !== 0) || (label === 'Contribution' && n < 0) ? 'bad' : ''))}</div>`;
-  const heads = ['Account', 'Group', ...(chart ? ['Purpose', ['Lines', 1]] :
+  const heads = ['Account', chart ? 'Type' : 'Group', ...(chart ? ['Tally group', 'Description', ['Lines', 1], 'Status', 'Actions'] :
     [['Debit SGD', 1], ['Credit SGD', 1], [income ? 'Contribution SGD' : 'Net SGD', 1]])];
   const body = rows.map(r => H`<tr>
-    <td>${link(['ledger-account', r.key, from, to].join('~'), C.accountLabel(r.key))}</td><td>${r.group}</td>
-    ${chart ? H`<td>${r.purpose}</td><td class="num">${r.lines}</td>` :
+    <td>${link(['ledger-account', r.key, from, to].join('~'), C.accountLabel(r.key))}
+      ${chart && !r.record.system && H`<small>Custom</small>`}
+      ${chart && r.record.tallyName && r.name !== r.record.tallyName && H`<small>Tally · ${r.record.tallyName}</small>`}</td>
+    <td>${chart ? types[r.type] : r.group}</td>
+    ${chart ? H`<td>${r.record.group}</td><td>${r.purpose}</td><td class="num">${r.lines}</td>
+      <td><span class="chip ${r.record.active ? 'good' : ''}">${r.record.active ? 'Active' : 'Inactive'}</span></td>
+      <td><div class="row">${link(edit(r.key), 'Edit')}${btn('accountStatus', r.record.active ? 'Deactivate' : 'Reactivate', {
+        c:'sm', d:{ key:r.key, version:r.record.version, operation:r.record.active ? 'deactivate' : 'reactivate' } })}</div></td>` :
       H`<td class="num">${money(r.dr)}</td><td class="num">${money(r.cr)}</td><td class="num">${money(income ? -r.net : r.net)}</td>`}
     </tr>`);
   const unbalanced = view === 'trial' && summary[2][1] !== 0;
   return page(views[view], '', H`<div class="financeLedger">${tabs}${controls}
-    <div class="ledgerHint">${scope.join(' ')} ${chart && 'Select an account to open its ledger.'}</div>${figures}
+    <div class="ledgerHint">${scope.join(' ')} ${chart && 'Inactive accounts remain in history and automatic postings. Manual offsets require an active account.'}</div>
+    ${editor && accountEditor(editor, edit(''))}${figures}
     ${unbalanced && flag('stop', 'Debits and credits differ. Check the journals before using this report.')}
     ${panel('', table(heads, body, { empty: 'No matching accounts. Try another code or name.' }))}</div>`,
     H`<a class="btn sm" href="#ledger-all~*~${from}~${to}">Ledger</a>
@@ -9668,9 +9850,10 @@ function detail({ view, from, to, rows }) {
   const chart = view === 'chart', income = view === 'income';
   return {
     name: views[view], table: rows.length ? {chart:'AccountList',trial:'TrialBalance',income:'IncomeStatement'}[view] : null,
-    head: ['Account code', 'Account name', 'Group', 'Lines', ...(chart ? ['Purpose'] :
+    head: ['Account code', 'Account name', 'Group', 'Lines', ...(chart ? ['Description','Account type','Tally group','Tally name','Status','Source'] :
       ['Debit SGD', 'Credit SGD', 'Net SGD', ...(income ? ['Contribution SGD'] : [])]), 'From', 'To'],
-    rows: rows.map(r => [r.code, r.name, r.group, r.lines, ...(chart ? [r.purpose] :
+    rows: rows.map(r => [r.code, r.name, r.group, r.lines, ...(chart ?
+      [r.purpose, types[r.type], r.record.group, r.record.tallyName, r.record.active ? 'Active' : 'Inactive', r.record.system ? 'System' : 'Custom'] :
       [cell(r.dr), cell(r.cr), cell(r.net), ...(income ? [cell(-r.net)] : [])]), from, to])
   };
 }
@@ -9903,10 +10086,12 @@ const S = {
   suppliers: { label: 'Suppliers', table: 'Suppliers', about: 'The suppliers with their currency. No bank account, address or name of a person.', needs: 'cost.view', cols: { supplier_id: 'id|Supplier number', supplier: 'text|Supplier', currency: 'text|Currency' }, rows: () => T('sup').map(s => ({ supplier_id: s.id, supplier: s.name, currency: s.cur })) },
   warehouses: { label: 'Warehouses', table: 'Warehouses', about: 'The places where stock lies.', cols: { warehouse_id: 'id|Warehouse number', warehouse: 'text|Code', name: 'text|Name', country: 'text|Country' }, rows: () => T('wh').map(w => ({ ...store(w.id), name: w.name, country: w.country })) },
   accounts: { label: 'Chart of Accounts', table: 'Accounts', needs: 'finance.manage',
-    about: 'One row per Core account, including accounts without activity. Codes are proposed aliases.',
-    cols: { account_code: 'text|Account code', account_name: 'text|Account name', account_group: 'text|Group', purpose: 'text|Purpose' },
+    about: 'All accounts, including inactive accounts and accounts without activity. Tally names stay separate.',
+    cols: { account_code: 'text|Account code', account_name: 'text|Account name', account_group: 'text|Group', purpose: 'text|Purpose',
+      account_type:'text|Account type', tally_group:'text|Tally group', tally_name:'text|Tally name', status:'text|Status' },
     rows: () => C.accountKeys.map(k => ({ account_code:C.ACCOUNT_CODES[k], account_name:C.ACCOUNTS[k][0],
-      account_group:C.ACCOUNT_GROUPS[k], purpose:C.ACCOUNTS[k][2] })) },
+      account_group:C.ACCOUNT_GROUPS[k], purpose:C.ACCOUNTS[k][2], account_type:C.accountMaster[k].type,
+      tally_group:C.accountMaster[k].group, tally_name:C.accountMaster[k].tallyName, status:C.accountMaster[k].active?'Active':'Inactive' })) },
   ledger: { label: 'Ledger lines', table: 'LedgerLines', needs: 'finance.manage', when: 'period',
     about: 'One posting per line from go-live. Debit less credit gives net movement in SGD. Includes manual entries recorded here.',
     get first() { return C.state.base; },
@@ -10328,7 +10513,16 @@ const alsoText = r => `${r.learned ? ' This is remembered.' : ''}${r.also ? ` ${
 const because = v => { if (!C.filled(v)) throw new C.Rule('reason', 'Give a reason in a few words.'); };
 const finalText = s => `${s.ref} now has its final invoice. ${s.off || s.fon ? 'What the prices changed goes to the stock that is left and to cost of sales, each its share.' : 'Nothing changed in the prices.'}`;
 const A = {
+  saveAccount(i) {
+    const row = C.saveAccount(i);
+    return { ok: C.accountLabel(row.key) + ' saved.', go: 'coa-chart~' + C.state.base + '~' + C.state.today + '~' + row.code };
+  },
+  accountStatus(i) {
+    const row = C.saveAccount(i);
+    return { ok: C.accountLabel(row.key) + (row.active ? ' reactivated.' : ' deactivated. Previous entries remain visible.') };
+  },
   saveReason(i) { const code=C.saveReason(i); return {ok:code+' saved.', go:'master-reasons-'+i.kind}; },
+  assignReason(i) { return U.assignReason(i); },
   ledgerRematch(i) {
     C.rematchPayment(i.id, i.invoice, i.why);
     return {ok:'Invoice link updated. Customer balance unchanged.'};
@@ -11236,12 +11430,15 @@ function start(kept) {
     if (more) { const box = $(more.dataset.more), row = box.lastElementChild.cloneNode(true), n = box.children.length; row.querySelectorAll('[name]').forEach(f => { f.name = f.name.replace(/\.\d+\./, `.${n}.`); if (f.type === 'checkbox') f.checked = false; else if (f.tagName === 'SELECT') f.selectedIndex = 0; else f.value = ''; }); box.append(row); row.querySelector('input,select').focus(); return; }
     const near = e.target.closest('.paper.scan');
     if (near) { near.classList.toggle('near'); return; }
-    const line = e.target.closest('button[data-ledger-line]');
+    const line = e.target.closest('button[data-ledger-line],button[data-review-line]');
     if (line) {
       const row = document.getElementById(line.getAttribute('aria-controls'));
       row.hidden = !row.hidden;
       line.setAttribute('aria-expanded', String(!row.hidden));
-      line.textContent = row.hidden ? 'View journal' : 'Hide journal';
+      if (line.hasAttribute('data-review-line')) {
+        line.textContent = row.hidden ? 'Assign reason' : 'Close review';
+        if (!row.hidden) row.querySelector('select').focus();
+      } else line.textContent = row.hidden ? 'View journal' : 'Hide journal';
       return;
     }
     const b = e.target.closest('[data-act]');
