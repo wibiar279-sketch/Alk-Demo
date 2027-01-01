@@ -755,7 +755,7 @@ html{scroll-padding:72px 0 calc(88px + env(safe-area-inset-bottom))}
     <div class="who"><span class="soft" id="date"></span><button type="button" class="round" id="theme" aria-label="Light or dark"><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg></button><label><svg class="i" aria-hidden="true"><use href="#i-account"/></svg><select id="role" aria-label="You are"></select></label></div>
   </header>
   <main class="main"><div id="tour"></div><div id="main"></div></main>
-  <footer class="foot">Playground with invented data, not the company's own figures. <span id="about">Reading by AI is simulated and nothing you type leaves this page.</span> <a href="#left-out">What this page leaves out</a></footer>
+  <footer class="foot">Playground with invented data, not the company's own figures. <span id="about">Reading by AI is simulated and nothing you type leaves this page.</span><span id="alone"></span> <a href="#left-out">What this page leaves out</a></footer>
 </div>
 </div>
 <nav class="tabbar" id="tabs" aria-label="Most used"></nav>
@@ -4034,7 +4034,9 @@ const assertOpen = d => {
 
 // ---- approvals --------------------------------------------------------------------------------------
 const pending = (a, id) => T('appr').find(x => x.a === a && x.d === id && x.st === 'pending');
-const ask = (a, t, id, makers = [], reason = null) => pending(a, id) || add('appr', { a, t, d: id, st: 'pending', by: S.user, makers: [...new Set([...makers, S.user])], at: null, asked: stamp(), reason });
+/** What one action asked for. After the action a rule of Settings, Approvals may answer it, see ruled(). */
+let ASKED = [];
+const ask = (a, t, id, makers = [], reason = null) => { const old = pending(a, id); if (old) return old; const x = add('appr', { a, t, d: id, st: 'pending', by: S.user, makers: [...new Set([...makers, S.user])], at: null, asked: stamp(), reason }); ASKED.push(x.id); return x; };
 /** Everybody who brought goods into a store, took them out or marked them since the last count before this one. Who only agreed to something is none of them. */
 function movedSince(w, count) {
   const was = T('counts').filter(c => c.w === w && c.st === 'posted' && (!count || c.id < count.id)).sort((a, b) => a.id - b.id).pop(), since = was ? was.at || `${was.on} 99` : '', here = lot => get('lots', lot).w === w;
@@ -4067,6 +4069,100 @@ const settle = (x, yes, note) => {
   Object.assign(x, { st: yes ? 'approved' : 'rejected', dec: S.user, at: stamp(), note: note || null });
 };
 const withdraw = (a, id) => T('appr').filter(x => x.a === a && x.d === id && x.st === 'pending').forEach(x => { x.st = 'withdrawn'; });
+
+// ---- approvals that need nobody: a rule an approver signed under Settings, Approvals -----------------
+/** What always waits for a second person, with the reason the page gives. No switch takes these away. */
+const FIXED = {
+  'invoice.issue': 'Every invoice is read by a second person here. The real system can issue an invoice without a warning by itself, up to an amount an approver signed.',
+  'invoice.free_goods': 'Decided with the invoice the free goods stand on.', 'receipt.refund': 'Money leaves the company.', 'payee.first': 'Somebody new is paid for the first time.',
+  'payee.account': 'Decides which bank account is paid.', 'settings.rules': 'These rules themselves. Otherwise one person could switch every approval off alone.',
+};
+const AREAS = { sales: 'Sales and customers', money: 'Money received', stock: 'Stock', buying: 'Buying and cost', books: 'Books and rules' };
+/** Every kind of approval of this page: its part, what somebody does, when that asks, and who does it. */
+const PAPERS = {
+  'invoice.issue': ['sales', 'Hands a draft invoice in', 'Every invoice.', ['R3']],
+  'invoice.free_goods': ['sales', 'Hands in an invoice with a free line', 'Every invoice with free goods, as a decision of its own before the invoice.', ['R3']],
+  'invoice.cancel': ['sales', 'Asks to cancel an issued invoice', 'Always.', ['R3', 'R4']],
+  'note.issue': ['sales', 'Writes a credit note, a debit note or the write-off of a debt', 'Always.', ['R4']],
+  'adjust.issue': ['sales', 'Books an adjustment or a credit on account for a customer', 'Always.', ['R4']],
+  'master.terms': ['sales', 'Changes the terms of a customer', 'Days to pay, credit limit, who looks at credit, commission and prices with GST. Not for the first credit limit.', ['R6']],
+  'price.change': ['sales', 'Enters a new price', 'Always.', ['R4', 'R3']],
+  'order.hand_over': ['sales', 'Holds stock for a platform order', 'Only when no file of the platform stands behind it: typed in, a free line, or a price far below ours.', ['R3']],
+  'order.lost': ['sales', 'Reports a parcel lost by the courier', 'Always.', ['R3']],
+  'receipt.fee': ['money', 'Records the payment of a platform with its fee', 'Only when fee and GST are more than 25% of what they sold.', ['R4']],
+  'receipt.reverse': ['money', 'Asks to take a payment back', 'Always.', ['R4']],
+  'receipt.refund': ['money', 'Asks to pay money back to a customer', 'Always.', ['R4']],
+  'stock.dispose': ['stock', 'Writes off damaged or expired stock', 'Always.', ['R2']],
+  'stock.count': ['stock', 'Hands a stock count in', 'Only with a difference, a number changed after the first hand-in, a count that was sent back before, or a counter who also moves stock.', ['R2', 'R5']],
+  'batch.lift': ['stock', 'Asks to put a stopped batch back on sale', 'Always.', ['R2']],
+  'return.old': ['stock', 'Takes goods back that were never sold in these books', 'Always.', ['R2']],
+  'claim.loss': ['buying', 'Ends a claim on a supplier', 'Only when less comes back than was claimed, by 1.00 or more.', ['R4']],
+  'shipment.back': ['buying', 'Takes a goods receipt back', 'Always.', ['R2']],
+  'shipment.free': ['buying', 'Receives goods at no price without a paper of the supplier', 'Only when asked for goods that cost nothing or next to nothing.', ['R2']],
+  'bill.back': ['buying', 'Takes a freight or border bill back', 'Always.', ['R2', 'R4']],
+  'fx.rate': ['buying', 'Enters the exchange rate of a month', 'Only when it is more than 10% from the nearest month.', ['R4']],
+  'payee.first': ['buying', 'Books the first paper of a new supplier or forwarder', 'Always for somebody new.', ['R2', 'R4']],
+  'payee.account': ['buying', 'Books a paper that names a bank account not seen before', 'Always for a new account of a known payee.', ['R2', 'R4']],
+  'period.reopen': ['books', 'Asks to open a closed month again', 'Always.', ['R4']],
+  'settings.rules': ['books', 'Changes a rule under Settings', 'Always for the rules of this page, the company details and the numbers behind the warnings. Never for the watch list and the three reminder days.', ['R6']],
+};
+/** The warnings on an invoice that can be made quiet: name, when it shows, on which invoices. */
+const WARNINGS = {
+  credit_limit: ['Over the credit limit of the customer', 'Open invoices and this one together are above the limit of the customer. Master data says for each customer whether credit is looked at: above the limit, at every invoice, or never.', 'B2B'],
+  customer_overdue: ['Customer has overdue invoices', 'An invoice of the customer is past its due date and not paid.', 'B2B'],
+  price_low: ['Price below standard by more than the warning allows', 'A price is below standard by more than the price warning.', 'B2B, platform month'],
+  margin_low: ['Margin under the floor', 'The margin of a line, after the commission of the customer, is under the floor.', 'B2B, platform month'],
+  cost_estimated: ['Cost is still an estimate', 'The freight bill for some of the goods has not arrived.', 'B2B, platform month'],
+  short_dated: ['Goods expire soon', 'A held batch expires within the days of the expiry warning.', 'B2B'],
+  cross_border: ['Ships from outside Singapore', 'The goods leave from a warehouse outside Singapore.', 'B2B'],
+  no_gst: ['No GST is charged', 'Finance set a tax code other than standard-rated.', 'B2B, platform month'],
+  new_place: ['Delivery to an address that is not on record', 'The goods go to an address that is not in master data.', 'B2B'],
+  fee_high: ['Delivery fee unusually high', 'The delivery fee is above the highest this customer ever paid, or a first fee is above the limit under Settings.', 'B2B'],
+  qty_high: ['Much more ordered than usual', 'A quantity is far from what this customer usually orders.', 'B2B'],
+};
+/** The warnings no switch takes away. */
+const ALWAYS_ASK = [['Selling below cost', 'The margin of a line is below zero.'], ['Credit is approved at every invoice', 'Master data says so for this customer.'],
+  ['Questions about an order', 'The customer called it off, its date has not come or is long ago, or it looks like another order and nobody has said why both go out.'],
+  ['Differences with the report of a platform', 'Units of the month differ from what the platform reports.']];
+/** How an approver looks at the credit of a customer. Without a word in master data it is the limit. */
+const CHECKS = { limit: 'Above the credit limit', each: 'At every invoice', none: 'Never' };
+const ruleKey = a => `approve_${a.replace('.', '_')}`, flagKey = c => `flag_${c}`;
+const SWITCHES = () => [...Object.keys(PAPERS).filter(a => !FIXED[a]).map(ruleKey), ...Object.keys(WARNINGS).map(flagKey)];
+const mayApprove = id => { const u = T('users').find(u => u.id === id); return !!u && (u.role === 'UAT' || PERM.approve.includes(u.role)); };
+/** The rule in force for a switch, or null. "No" counts only with the yes of somebody who is still an approver: without it everything waits again. */
+const signedRule = k => S.set[k] !== 'off' ? null : T('appr').filter(x => x.a === 'settings.rules' && x.st === 'approved' && x.p && x.p[k] && x.p[k].to === 'off' && mayApprove(x.dec)).pop() || null;
+const ruleFor = a => FIXED[a] || !PAPERS[a] ? null : signedRule(ruleKey(a));
+const warningAsks = c => !WARNINGS[c] || !signedRule(flagKey(c));
+/** The kinds that are posted without an approver now, by name. The foot of every page says them. */
+const aloneNow = () => Object.keys(PAPERS).filter(ruleFor).map(a => LABELS[a]);
+/**
+ * One action of one person, and after it the approvals it asked for that a signed rule answers. The rule is the yes of the approver who signed it:
+ * the paper carries that name and the number of the rule, and a second person reads it under "Please have a look".
+ * A paper the signer prepared or has a hand in stays for somebody else, and so does one the decision itself refuses.
+ */
+function ruled(f) {
+  ASKED = [];
+  const out = f(), done = [];
+  for (let n = 0; ASKED.length && n < 20; n++) {
+    const id = ASKED.shift(), x = T('appr').find(r => r.id === id), rule = x && x.st === 'pending' ? ruleFor(x.a) : null;
+    if (!rule) continue;
+    const by = S.user, before = JSON.stringify(pack(S)), rest = [...ASKED], signer = rule.dec, number = rule.id, label = LABELS[x.a];
+    try {
+      S.user = signer;
+      answering({}, () => decide(id, true, null));   // no comment of an approver: what needs one, such as a count nobody explained, still waits for a person
+      S.user = by;
+      const last = T('log')[T('log').length - 1], text = `${label}: posted without a second person, under rule ${number} that ${get('users', signer).name} signed in Settings, Approvals`;
+      if (last && last.text === `${label}: approved`) Object.assign(last, { by, text, ruled: 1 }); else audit(text, null).ruled = 1;
+      Object.assign(get('appr', id), { rule: number, note: `No approval needed: rule ${number} under Settings, Approvals` });
+      done.push([label, get('users', signer).name]);
+    } catch (e) { if (!(e instanceof Rule)) throw e; boot(JSON.parse(before)); ASKED = rest; }
+  }
+  if (done.length) {
+    const names = [...new Set(done.map(d => `“${d[0]}”`))], who = [...new Set(done.map(d => d[1]))];
+    out.ok = `Done, nothing waits: ${names.join(' and ')} ${names.length === 1 ? 'needs' : 'need'} no approval under the rule ${who.join(' and ')} signed in Settings, Approvals. A second person reads it under “Please have a look”.`;
+  }
+  return out;
+}
 
 // ---- stock: lots say what is on the shelf, cost layers say what it cost ------------------------------
 /* "LOT L22-91", "L22 91" and "l2291" are one batch: capitals, letters and digits count, without the word in front. */
@@ -5981,7 +6077,7 @@ function analyse(i) {
 const a0 = (i, ol) => (invLines(i).find(l => l.ol === ol) || {}).id;
 /** The warnings for a role that does not see what goods cost. Not even that there is one about the margin: tried with many prices it gives the cost away. */
 const withoutCost = fs => fs.filter(f => !['margin_low', 'selling_at_loss'].includes(f.code));
-function flags(i, a = analyse(i)) {
+function flagsAll(i, a = analyse(i)) {
   const out = [], com = i.cpct / 100, put = (code, title, text, line = null, level = 'warn') => out.push({ code, level, title, text, line });
   for (const l of a.lines) {
     if (l.free) continue;
@@ -6012,9 +6108,14 @@ function flags(i, a = analyse(i)) {
   if (o && wh(o.w).country !== 'SG') put('cross_border', 'Ships from outside Singapore', `Goods leave from ${wh(o.w).code}. Check who is importer of record and how GST applies before issuing.`);
   const open = T('inv').filter(x => x.c === c.id && x.st === 'issued'), late = sum(open.filter(x => x.due < S.today && x.bal > 0), x => x.bal), owed = sum(open, x => x.bal);
   if (late > 0) put('customer_overdue', 'Customer has overdue invoices', `SGD ${show(late)} is past its due date.`);
-  if (c.limit !== null && owed + i.total > c.limit) put('credit_limit', 'Over the credit limit', `This invoice brings the account to SGD ${show(owed + i.total)} against a limit of ${show(c.limit)}.`);
+  // Master data says for each customer how credit is looked at: against the limit, at every invoice, or not at all.
+  const has = c.limit !== null && c.limit !== undefined, how = CHECKS[c.check] ? c.check : 'limit';
+  if (how === 'each') put('credit_each', 'Credit is approved at every invoice', `Master data asks for an approver at every invoice to ${c.name}. This one brings the account to SGD ${show(owed + i.total)}, with ${has ? `a limit of ${show(c.limit)}` : 'no credit limit'}.`);
+  else if (how === 'limit' && has && owed + i.total > c.limit) put('credit_limit', 'Over the credit limit', `This invoice brings the account to SGD ${show(owed + i.total)} against a limit of ${show(c.limit)}.`);
   return out;
 }
+/** A warning that Settings, Approvals made quiet is still shown, so whoever looks at the invoice reads it. It asks for no tick. */
+const flags = (i, a = analyse(i)) => flagsAll(i, a).map(f => f.level === 'warn' && !warningAsks(f.code) ? { ...f, level: 'info', quiet: 1, text: `${f.text} Shown only: under Settings, Approvals this warning asks no approver.` } : f);
 /** One step: number, stock out, cost, debt. Or nothing at all. */
 function approve(i, acks = [], seen = null) {
   if (i.st !== 'submitted') throw new Rule('invoice.state', 'This invoice is no longer waiting for approval.');
@@ -7219,7 +7320,7 @@ function moveTo(d) {
   return out;
 }
 
-G.Core = { Rule, below, reasonGroups, reasonList, saveReason, offerReasons, validateReason, usedReason, get creditCodes() { return standaloneCredits(); }, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, get adjustmentCodes() { return offerReasons('adjust'); }, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
+G.Core = { Rule, FIXED, AREAS, PAPERS, WARNINGS, ALWAYS_ASK, CHECKS, ruleKey, flagKey, SWITCHES, signedRule, ruleFor, warningAsks, aloneNow, ruled, below, reasonGroups, reasonList, saveReason, offerReasons, validateReason, usedReason, get creditCodes() { return standaloneCredits(); }, creditAvailable, correctable, proposeCorrection, proposeCredit, applyCredit, boot, useUser, uatUser, get adjustmentCodes() { return offerReasons('adjust'); }, pack, unpack, clone, get state() { return S; }, set state(v) { S = v; }, T, get, add, drop, sum, div, parse, cents, cost, toCents, fixed, show, price, pct, int, filled, low, plain, addDays, addMonths, days, monthOf, monthEnd, day, month, stamp, audit, ROLES, PERM, me, can, need,
   saveReport, assertLast, deliveryLeft, prod, wh, cust, isPlatform, linesOf, free, period, assertOpen, pending, ask, mayDecide, handInIt, LABELS, available, minExpiry, previewCost, chargeKind, chargeTo, KINDS_OF_COST, overlap, billSplit, extraOf, seenLines, check, packOf, lineAmount, shipLines, billsOf, landedPart, freightOf, unitsOf, recalculate, createShipment, shipmentChecks, addFreight, receiveShipment, amendShipment, cancelShipment, noFreight, live,
   transfer, transferCost, customerReturn, changeStatus, requestDisposal, openCount, stillHere, setAside, maybeAlong, submitCount, resolvePrice, priceFor, match, byLooks, learn, createOrder, addLine, orderBlockers, updateLine, reserveOrder, splitShort, shipOrder, updateHead, removeLine, lineBlocker, holdUntil, unhold, inReview, invLines, ordersOf, submit, analyse, flags, approve, sendBack, assertCancellable, deliveryOf, stillThere, refusals, stillOut, onTheWay, withoutPaper, refusedOut, unproven, recordDelivery, addPaper, takeDeliveryBack, decide,
   requestPaidCancellation, rematchPayment, adjustment, annotate, receiveSelected, residual, platformMonth, platformDraft, receipt, oldestFirst, allocate, openInvoices, requestNote, ageing, statement, openItems, theirOrder, lastWord, controlDiff, remindersDue, rollForward, stockValue, asOf, integrity, withoutCost, waiting, settleClaim, noteRate, figures, checklist, lock, tallyFiles,
@@ -8444,12 +8545,16 @@ ${old.length ? panel('Records taken back', H`<ul class="log">${old.map(x => H`<l
 }
 
 /** What the approver reads, for the kinds that are not in the list below. */
-const RULE = { expiry_watch_days: ['Watch list, days', v => v], reminder_days_before: ['Remind this many days before the due date', v => v], reminder_final_after_days: ['Final reminder after, days late', v => v], reminder_rest_days: ['After a reminder, leave them alone for, days', v => v], days: ['Pays in', v => many(v, 'day')], limit: ['Credit limit', v => v === null ? 'none' : `SGD ${show(v)}`], com: ['Commission', v => `${v / 100}%`], incl: ['Order prices include GST', v => v ? 'yes' : 'no'], price_deviation_pct: ['Price below standard', v => `${v}%`], margin_floor_pct: ['Margin floor', v => `${v}%`], expiry_alert_days: ['Expiry warning', v => many(v, 'day')], freight_estimate_per_unit: ['Freight estimate per unit', v => C.fixed(v, 4)], freight_split_by: ['Share freight by', v => v], delivery_fee_limit: ['Ask about a first delivery fee above', v => `SGD ${show(v)}`], gst_rate: ['GST rate', v => `${v / 100}%`], gst_next_rate: ['Next GST rate', v => v === null ? 'none' : `${v / 100}%`], gst_next_from: ['The next rate counts from', v => day(v) || 'none'], company: ['Company name', v => v], address: ['Address', v => v], uen: ['UEN', v => v], gst_no: ['GST registration number', v => v] };
+const RULE = { expiry_watch_days: ['Watch list, days', v => v], reminder_days_before: ['Remind this many days before the due date', v => v], reminder_final_after_days: ['Final reminder after, days late', v => v], reminder_rest_days: ['After a reminder, leave them alone for, days', v => v], days: ['Pays in', v => many(v, 'day')], limit: ['Credit limit', v => v === null ? 'none' : `SGD ${show(v)}`], check: ['An approver looks at credit', v => C.CHECKS[v || 'limit'].toLowerCase()], com: ['Commission', v => `${v / 100}%`], incl: ['Order prices include GST', v => v ? 'yes' : 'no'], price_deviation_pct: ['Price below standard', v => `${v}%`], margin_floor_pct: ['Margin floor', v => `${v}%`], expiry_alert_days: ['Expiry warning', v => many(v, 'day')], freight_estimate_per_unit: ['Freight estimate per unit', v => C.fixed(v, 4)], freight_split_by: ['Share freight by', v => v], delivery_fee_limit: ['Ask about a first delivery fee above', v => `SGD ${show(v)}`], gst_rate: ['GST rate', v => `${v / 100}%`], gst_next_rate: ['Next GST rate', v => v === null ? 'none' : `${v / 100}%`], gst_next_from: ['The next rate counts from', v => day(v) || 'none'], company: ['Company name', v => v], address: ['Address', v => v], uen: ['UEN', v => v], gst_no: ['GST registration number', v => v] };
 /** Old and new value side by side, for the person who agrees. */
-const changes = p => Object.entries(p).map(([k, v]) => H`<div>${RULE[k][0]}: <s>${RULE[k][1](v.from)}</s> to <b>${RULE[k][1](v.to)}</b></div>`);
+/** A switch of Settings, Approvals by the name the approver knows: the kind of paper, or the warning. */
+const SWITCH = () => ({ ...Object.fromEntries(Object.keys(C.PAPERS).map(a => [C.ruleKey(a), `Needs an approver: ${C.LABELS[a]}`])), ...Object.fromEntries(Object.entries(C.WARNINGS).map(([c, w]) => [C.flagKey(c), `Warning asks an approver: ${w[0]}`])) });
+const yesNo = v => v === 'off' ? 'no' : 'yes', named = k => RULE[k] || [SWITCH()[k] || k, yesNo];
+const changes = p => Object.entries(p).map(([k, v]) => H`<div>${named(k)[0]}: <s>${named(k)[1](v.from)}</s> to <b>${named(k)[1](v.to)}</b></div>`);
 const waitsFor = (a, d) => { const x = C.pending(a, d); return x ? H`<div class="look" style="margin:0 0 16px"><small>Waits for an approver:</small>${changes(x.p)}</div>` : ''; };
 const TEXT = {
-  'settings.rules': o => H`Every invoice and every warning follows these.${changes(o.p)}`,
+  'settings.rules': o => { const off = Object.keys(o.p).filter(k => SWITCH()[k] && o.p[k].to === 'off').length;
+    return H`Every invoice and every warning follows these.${changes(o.p)}${off ? H`<p style="margin:8px 0 0"><b>With your yes, ${many(off, 'row')} ${off === 1 ? 'needs' : 'need'} no approver from now on.</b> Every such paper is posted at once and carries your name and the number of this rule. A paper you prepare yourself still waits for somebody else.</p>` : ''}`; },
   'master.terms': o => H`${cust(o.d).name}${changes(o.p)}`,
   'adjust.issue': o => {
     if (!o.receiptId) return H`${o.code} · ${link('debtor-'+o.d,cust(o.d).name)} · SGD ${show(o.v)}. ${o.reason}`;
@@ -8562,7 +8667,7 @@ function master(tab = 'products') {
   const tabs = { products: 'Products', customers: 'Customers and outlets', suppliers: 'Suppliers', prices: 'Prices', ...(can('cost.view') ? { fx: 'Exchange rates' } : {}), names: 'Name matches', reasons: 'Reason codes' }, may = can('masterdata.manage'), body = {
     reasons: () => reasonMaster(selected),
     products: () => H`${may && panel('', H`<details><summary>Add a product</summary>${form('product', H`${field('SKU', 'sku', '', { req: 1 })}${field('Name', 'name', '', { req: 1 })}${field('Units per carton', 'ctn', '', { int: 1, req: 1 })}${field('Barcode, 8 to 14 digits', 'barcode', '', { int: 1 })}<button class="btn go">Save</button>`, { c: 'fields', style: 'align-items:end' })}</details>`)}${panel('', table(['Product', 'Barcode', ['Per carton', 1], 'Platform numbers'], T('prod').map(p => H`<tr><td>${p.name}<span class="sku">${p.sku}</span></td><td class="mono">${p.barcode}</td><td class="num">${p.ctn}</td><td>${T('alias').filter(a => a.p === p.id && CH[a.kind]).map(a => H`<div>${CH[a.kind]} <span class="mono">${a.v}</span></div>`)}</td></tr>`)))}`,
-    customers: () => panel('', H`${table(['Customer', 'Channel', ['Pays in', 1], 'Rules', 'Outlets', ...(may ? [''] : [])], T('cust').map(c => H`<tr><td>${c.name}<span class="sku">${c.code}</span></td><td>${CH[c.ch]}</td><td class="num">${many(c.days, 'day')}</td><td>Ships from ${wh(c.wh).code}${c.ctn ? H`<br>Orders in cartons` : ''}${c.life ? H`<br>At least ${c.life} days shelf life` : ''}${c.com ? H`<br>Keeps ${c.com / 100}% commission` : ''}${c.incl ? H`<br>Order prices include GST` : ''}${c.limit !== null && c.limit !== undefined ? H`<br>Limit SGD ${show(c.limit)}` : ''}${waitsFor('master.terms', c.id)}</td><td>${T('outlet').filter(o => o.cust === c.id).map(o => H`<div>${o.code} ${o.name}</div>`)}</td>${may && H`<td><details><summary>Change</summary>${form('customer', H`${field('Pays in, days', 'days', c.days, { int: 1, req: 1 })}${field('Credit limit SGD', 'limit', c.limit !== null && c.limit !== undefined ? C.fixed(c.limit, 2) : '', { dec: 1 })}${field('Shelf life, days', 'life', c.life || '', { int: 1 })}${field('Commission %', 'com', c.com / 100, { dec: 1 })}${tick('incl', 'Prices on their orders include GST', { on: c.incl })}<button class="btn">Save</button><small>Days, limit, commission and GST count as soon as an approver agrees.</small>`, { id: c.id, c: 'stack', style: 'min-width:200px' })}</details></td>`}</tr>`))}<p class="soft" style="margin:14px 0 0">In the real system each outlet can get a locked Excel order form. It holds that customer's prices and nothing about cost, margin or other outlets.</p>`),
+    customers: () => panel('', H`${table(['Customer', 'Channel', ['Pays in', 1], 'Rules', 'Outlets', ...(may ? [''] : [])], T('cust').map(c => H`<tr><td>${c.name}<span class="sku">${c.code}</span></td><td>${CH[c.ch]}</td><td class="num">${many(c.days, 'day')}</td><td>Ships from ${wh(c.wh).code}${c.ctn ? H`<br>Orders in cartons` : ''}${c.life ? H`<br>At least ${c.life} days shelf life` : ''}${c.com ? H`<br>Keeps ${c.com / 100}% commission` : ''}${c.incl ? H`<br>Order prices include GST` : ''}${c.limit !== null && c.limit !== undefined ? H`<br>Limit SGD ${show(c.limit)}` : ''}${c.check === 'each' ? H`<br>Credit approved at every invoice` : c.check === 'none' ? H`<br>Nobody looks at credit` : ''}${waitsFor('master.terms', c.id)}</td><td>${T('outlet').filter(o => o.cust === c.id).map(o => H`<div>${o.code} ${o.name}</div>`)}</td>${may && H`<td><details><summary>Change</summary>${form('customer', H`${field('Pays in, days', 'days', c.days, { int: 1, req: 1 })}${field('Credit limit SGD', 'limit', c.limit !== null && c.limit !== undefined ? C.fixed(c.limit, 2) : '', { dec: 1 })}${select('An approver looks at credit', 'check', Object.entries(C.CHECKS), c.check || 'limit')}<small>Above the limit asks nobody while there is no limit.</small>${field('Shelf life, days', 'life', c.life || '', { int: 1 })}${field('Commission %', 'com', c.com / 100, { dec: 1 })}${tick('incl', 'Prices on their orders include GST', { on: c.incl })}<button class="btn">Save</button><small>Days, limit, who looks at credit, commission and GST count as soon as an approver agrees.</small>`, { id: c.id, c: 'stack', style: 'min-width:200px' })}</details></td>`}</tr>`))}<p class="soft" style="margin:14px 0 0">In the real system each outlet can get a locked Excel order form. It holds that customer's prices and nothing about cost, margin or other outlets.</p>`),
     suppliers: () => ['sup', 'fwd'].map(k => panel(k === 'sup' ? 'Suppliers' : 'Forwarders and hauliers', table(['Name', ...(k === 'sup' ? ['Invoices in'] : []), 'Hears a claim', ...(can('cost.view') ? ['Pay to'] : [])], T(k).map(s => H`<tr><td>${s.name}${s.new ? H` <span class="chip warn">new, waits for an approver</span>` : ''}</td>${k === 'sup' ? H`<td>${s.cur || ''}</td>` : ''}<td>${s.cdays ? `for ${many(s.cdays, 'day')}` : ''}${may ? H`<details><summary>${s.cdays ? 'Change' : 'Enter the days'}</summary>${form('claimDays', H`<input type="hidden" name="k" value="${k}">${field('Days for a claim', 'days', s.cdays || '', { int: 1 })}<small>As their terms say, from the day the goods came. Finance is reminded before.</small><button class="btn sm">Save</button>`, { id: s.id, c: 'stack', style: 'max-width:220px' })}</details>` : ''}</td>${can('cost.view') ? H`<td>${C.accountsOf(`${k}:${s.id}`).map(a => H`<div>${a.printed}${a.st === 'confirmed' ? '' : H` <span class="chip ${a.st === 'refused' ? 'bad' : 'warn'}">${a.st === 'refused' ? 'refused' : 'not confirmed'}</span>`}</div>`)}</td>` : ''}</tr>`)))),
     prices: () => H`${can('prices.request') && form('newPrice', H`<h2>New price</h2><div class="fields" style="align-items:end">${select('Product', 'p', products())}${select('For', 'c', T('cust').map(c => [c.id, c.name]), '', { blank: 'Everyone (list price)' })}${field('SGD per unit', 'v', '', { dec: 1, req: 1 })}${field('From', 'from', C.state.today, { type: 'date', req: 1 })}<button class="btn go">Ask for approval</button></div>`, { c: 'panel' })}${panel('', table(['Product', 'For', ['SGD per unit', 1], 'From', 'Status'], T('price').slice().reverse().map(p => H`<tr><td>${prod(p.p).name}</td><td>${p.c ? cust(p.c).name : 'List price'}</td><td class="num">${price(p.v)}</td><td>${day(p.from)}</td><td>${chip(p.st)}</td></tr>`)))}`,
     fx: () => H`${can('fx.manage') && form('fx', H`${select('Currency', 'cur', CURRENCIES.slice(0, -1).map(c => [c, c]))}${field('First of the month', 'm', C.monthOf(C.state.today), { type: 'date', req: 1 })}${field('1 unit in SGD', 'v', '', { dec: 1, req: 1, ph: '0.015400' })}<div class="row" style="align-items:end"><button class="btn go">Save rate</button></div>`, { c: 'panel fields', style: 'align-items:end' })}${panel('', H`<p class="soft">One rate per month, typed on the first. A shipment uses the rate of its invoice month and keeps it.</p>${table(['Month', ...CURRENCIES.slice(0, -1).map(c => ['1 ' + c, 1])], [...new Set(T('fx').map(f => f.m))].sort().reverse().map(m => H`<tr><td>${month(m)}</td>${CURRENCIES.slice(0, -1).map(c => { const r = T('fx').find(f => f.m === m && f.cur === c); return H`<td class="num">${r ? C.fixed(r.v, 6) : 'missing'}</td>`; })}</tr>`))}`)}`,
@@ -8585,10 +8690,25 @@ function workers() {
   const S = C.state, may = can('admin'), runs = some('runs', T('runs').slice().reverse(), r => H`<tr><td>${day(r.at.slice(0, 10), false)}, ${r.at.slice(11)}</td><td>${AGENTS[r.agent][0]}</td><td>${r.what}</td><td><span class="chip ${isAi(r.by) ? 'ai' : ''}">${byWhom(r.by)}</span></td></tr>`);
   return page('AI workers', 'They read, suggest and draft. None of them can post, approve or pay. Switch them off and the work goes on, a little slower.', H`${sheets('AI workers', [['now', 'Connection and workers', H`${connection(may)}${panel('', table(['Worker', 'What it does, and who checks', 'Model', 'Now', ['Runs', 1], ...(may ? [''] : [])], Object.entries(AGENTS).map(([k, a]) => H`<tr><td><b>${a[0]}</b></td><td>${a[1]}<br><small>A person: ${a[2].toLowerCase()}</small></td><td>${G.AI.model(k)}</td><td>${live(k) ? H`<span class="chip ai">Claude</span>` : S.ai.live && S.ai.on[k] ? H`<span class="chip">${k === 'assistant' || k === 'sku_matcher' ? 'Fixed rules' : 'Simulated'}</span>` : H`<span class="chip">Off</span>`}</td><td class="num">${T('runs').filter(r => r.agent === k).length}</td>${may && H`<td class="num">${btn('ai', S.ai.on[k] ? 'Switch off' : 'Switch on', { c: 'sm ' + (S.ai.on[k] ? '' : 'go'), d: { k } })}</td>`}</tr>`)))}`], ['runs', 'Every run', panel('Every run', H`${table(['When', 'Worker', 'For', 'By'], runs.rows, { empty: 'No runs yet.' })}${runs.more}`)]])}${!may ? H`<p class="soft">Only an admin can switch workers.</p>` : ''}`);
 }
+/** The state of one switch: what it is now, what waits, and whose rule it is. */
+const switchOf = k => { const s = C.state.set, x = C.pending('settings.rules', 1), next = x && x.p[k] ? x.p[k].to : null, rule = C.signedRule(k); return { off: s[k] === 'off', next, rule, lapsed: s[k] === 'off' && !rule }; };
+const approvalsLook = () => C.SWITCHES().some(k => { const w = switchOf(k); return w.off || w.next; });
+const asksCell = (k, yes = 'Yes', label = 'Needs an approver') => { const w = switchOf(k);
+  return H`<select name="${k}" aria-label="${label}">${options([['on', yes], ['off', 'No']], w.next || (w.off ? 'off' : 'on'))}</select>${w.next ? H`<br><small class="look">Waits for an approver: ${w.next === 'off' ? 'No' : yes}</small>` : w.rule ? H`<br><small>Signed by ${who(w.rule.dec)}, ${day(w.rule.at.slice(0, 10), false)}</small>` : w.lapsed ? H`<br><small class="look">Not in force: nobody who is an approver has signed it. It waits as before.</small>` : ''}`; };
+/** Settings, Approvals: every kind of approval with what triggers it, and a switch for those that may go without a second person. */
+function approvalRules() {
+  const part = Object.keys(C.AREAS).map(area => { const rows = Object.entries(C.PAPERS).filter(([, p]) => p[0] === area);
+    return [area, H`${C.AREAS[area].split(' and ')[0]}${rows.some(([a]) => !C.FIXED[a] && (w => w.off || w.next)(switchOf(C.ruleKey(a)))) ? Mark : ''}`, H`<h2 class="sr">${C.AREAS[area]}</h2>${table(['What somebody does', 'It asks an approver', 'Who does it', 'Needs an approver'], rows.map(([a, p]) => H`<tr><td>${p[1]}<br><small>${C.LABELS[a]}</small></td><td>${p[2]}</td><td>${p[3].map(r => C.ROLES[r]).join(', ')}</td><td>${C.FIXED[a] ? H`<span class="chip">Always</span><br><small>${C.FIXED[a]}</small>` : asksCell(C.ruleKey(a))}</td></tr>`))}`]; });
+  const warn = Object.entries(C.WARNINGS), off = C.SWITCHES().filter(k => C.signedRule(k)).length;
+  return H`${panel('', H`<p style="margin-top:0">Each row is something a person does that waits for an approver. Choose <b>No</b> and it is posted at once, without waiting. The change itself needs an approver, who signs it as a rule: from then on every such paper carries the name of that approver and the number of the rule, and a second person reads it under “Please have a look”. A paper of the approver who signed still waits for somebody else.</p><p class="soft" style="margin:0">${off} of ${C.SWITCHES().length + Object.keys(C.FIXED).length} rows need no approver now.</p>`)}
+${form('approvals', panel('', H`${sheets('Approvals', [...part,
+  ['warnings', H`Invoice warnings${warn.some(([c]) => (w => w.off || w.next)(switchOf(C.flagKey(c)))) ? Mark : ''}`, H`<h2 class="sr">Warnings on an invoice</h2><p class="soft" style="margin-top:0">Every invoice goes to an approver, who ticks each warning. With <b>No</b> a warning is still shown on the invoice and asks for no tick.</p>${table(['Warning', 'When it shows', 'On', 'Asks for a tick'], warn.map(([c, w]) => H`<tr><td>${w[0]}</td><td>${w[1]}</td><td>${w[2]}</td><td>${asksCell(C.flagKey(c), 'Yes', 'Asks for a tick')}</td></tr>`))}`],
+  ['always', 'Always asks', H`<h2 class="sr">Always asks</h2><p class="soft" style="margin-top:0"><b>Warnings that always ask.</b> No switch takes these away.</p><dl class="kv" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr)">${C.ALWAYS_ASK.map(([t, w]) => H`<dt>${t}</dt><dd style="text-align:left">${w}</dd>`)}</dl>`]])}<div style="margin-top:14px"><button class="btn go">Save</button></div>`))}`;
+}
 function rules() {
   const s = C.state.set;
   if (!can('admin')) return page('Settings', 'Only an admin changes these.', '');
-  return page('Settings', 'The numbers behind the warnings. What decides whether an invoice counts as clean, or stands on one, waits for an approver.', form('rules', H`${waitsFor('settings.rules', 1)}<div class="fields" style="margin-bottom:16px">${field('Company name on invoices', 'company', s.company, { req: 1 })}${field('Address', 'address', s.address, { req: 1, span: 2 })}${field('UEN', 'uen', s.uen, { req: 1 })}${field('GST registration number', 'gst_no', s.gst_no, { req: 1 })}</div><div class="fields">${field('Warn when a price is this % below standard', 'price_deviation_pct', s.price_deviation_pct, { dec: 1, req: 1 })}${field('Margin floor %', 'margin_floor_pct', s.margin_floor_pct, { dec: 1, req: 1 })}${field('Warn when goods expire within, days', 'expiry_alert_days', s.expiry_alert_days, { int: 1, req: 1 })}${field('Watch list, days', 'expiry_watch_days', s.expiry_watch_days, { int: 1, req: 1 })}${field('Freight estimate per unit, SGD', 'freight_estimate_per_unit', C.fixed(s.freight_estimate_per_unit, 4), { dec: 1, req: 1 })}${select('Share freight by', 'freight_split_by', [['units', 'units'], ['cartons', 'cartons']], s.freight_split_by)}${field('Remind this many days before the due date', 'reminder_days_before', s.reminder_days_before, { int: 1, req: 1 })}${field('Final reminder after, days late', 'reminder_final_after_days', s.reminder_final_after_days, { int: 1, req: 1 })}${field('After a reminder, leave them alone for, days', 'reminder_rest_days', s.reminder_rest_days, { int: 1, req: 1 })}${field('Ask about a first delivery fee above, SGD', 'delivery_fee_limit', C.fixed(s.delivery_fee_limit, 2), { dec: 1, req: 1 })}${field('Next GST rate %, when one is announced', 'gst_next_rate', s.gst_next_rate === null ? '' : s.gst_next_rate / 100, { dec: 1 })}${field('The next rate counts from', 'gst_next_from', s.gst_next_from || '', { type: 'date' })}</div><p class="soft" style="margin-top:12px">GST today is ${C.gstOn(C.state.today) / 100}%. A document takes the rate of its own day.</p><button class="btn go" style="margin-top:16px">Save</button>`, { c: 'panel' }));
+  return page('Settings', 'The numbers behind the warnings, and which papers wait for an approver. What decides whether an invoice counts as clean, or stands on one, waits for an approver itself.', sheets('Settings', [['rules', 'Business rules', form('rules', H`${waitsFor('settings.rules', 1)}<div class="fields" style="margin-bottom:16px">${field('Company name on invoices', 'company', s.company, { req: 1 })}${field('Address', 'address', s.address, { req: 1, span: 2 })}${field('UEN', 'uen', s.uen, { req: 1 })}${field('GST registration number', 'gst_no', s.gst_no, { req: 1 })}</div><div class="fields">${field('Warn when a price is this % below standard', 'price_deviation_pct', s.price_deviation_pct, { dec: 1, req: 1 })}${field('Margin floor %', 'margin_floor_pct', s.margin_floor_pct, { dec: 1, req: 1 })}${field('Warn when goods expire within, days', 'expiry_alert_days', s.expiry_alert_days, { int: 1, req: 1 })}${field('Watch list, days', 'expiry_watch_days', s.expiry_watch_days, { int: 1, req: 1 })}${field('Freight estimate per unit, SGD', 'freight_estimate_per_unit', C.fixed(s.freight_estimate_per_unit, 4), { dec: 1, req: 1 })}${select('Share freight by', 'freight_split_by', [['units', 'units'], ['cartons', 'cartons']], s.freight_split_by)}${field('Remind this many days before the due date', 'reminder_days_before', s.reminder_days_before, { int: 1, req: 1 })}${field('Final reminder after, days late', 'reminder_final_after_days', s.reminder_final_after_days, { int: 1, req: 1 })}${field('After a reminder, leave them alone for, days', 'reminder_rest_days', s.reminder_rest_days, { int: 1, req: 1 })}${field('Ask about a first delivery fee above, SGD', 'delivery_fee_limit', C.fixed(s.delivery_fee_limit, 2), { dec: 1, req: 1 })}${field('Next GST rate %, when one is announced', 'gst_next_rate', s.gst_next_rate === null ? '' : s.gst_next_rate / 100, { dec: 1 })}${field('The next rate counts from', 'gst_next_from', s.gst_next_from || '', { type: 'date' })}</div><p class="soft" style="margin-top:12px">GST today is ${C.gstOn(C.state.today) / 100}%. A document takes the rate of its own day.</p><button class="btn go" style="margin-top:16px">Save</button>`, { c: 'panel' })], ['approvals', H`Approvals${approvalsLook() ? Mark : ''}`, approvalRules()]]));
 }
 function log() {
   // What we pay stays with the people who may see cost.
@@ -8768,6 +8888,7 @@ function look() {
     for (const [k, q] of y) if (x.get(k) && Math.min(q, x.get(k)) >= 0.8 * Math.max(q, x.get(k))) note(`back:${a.id}:${b.id}:${k}`, `${units(Math.min(q, x.get(k)))} of ${prod(k.split('|')[0]).name}, batch ${k.split('|')[1]}, went there with ${a.ref} on ${on(a.on)} and came back on ${on(b.on)}${T('counts').some(c => c.on >= a.on && c.on <= b.on && [a.a, a.b].includes(c.w)) ? '. A count was in between' : ''}`, b.by, `transfer-${b.id}`);
   }
   T('log').filter(e => e.alone).forEach(e => note(`rule:${e.id}`, `${e.text}. One person alone may change this`, e.by, 'rules'));
+  T('log').filter(e => e.ruled).forEach(e => note(`ruled:${e.id}`, e.text, e.by, 'rules'));
   for (const [k, l] of Object.entries(T('ol').filter(l => l.p && !l.free && l.list > 0 && get('orders', l.o).inv).reduce((m, l) => { const i = get('inv', get('orders', l.o).inv); if (i.kind === 'b2b' && i.st === 'issued' && i.on >= from && l.pr < l.list && l.pr >= l.list * (1 - S.set.price_deviation_pct / 100) && l.pr <= l.list * (1 - 0.8 * S.set.price_deviation_pct / 100)) (m[`${i.c}|${monthOf(i.on)}`] = m[`${i.c}|${monthOf(i.on)}`] || []).push([l, i]); return m; }, {}))) {
     const [c, m] = k.split('|'); if (l.length >= 3) note(`under:${k}:${step(l.length / 3)}`, `${cust(c).name}: ${many(l.length, 'line')} in ${month(m)} just inside the ${S.set.price_deviation_pct}% that go through without a question`, l[0][1].by, `debtor-${c}`, toCents(sum(l, ([x]) => (x.list - x.pr) * x.q)));
   }
@@ -10002,7 +10123,7 @@ const LEFT_OUT = [
   ['Platforms', ['What a platform changes in a file later: another quantity, lost or delivered. The real system compares every file with its orders. Here only what was called off is asked about.', 'A listing whose title names another pack later. The real system asks again then.', 'The month page of a platform parcel by parcel, with vouchers and days without orders. Here it is one total against one total.']],
   ['Money', ['A payment whose figures look mistyped, or that is exactly the open amount of another invoice or of another customer: the real system names it.', 'Choosing by hand which invoices a payment pays, and adding the reference of the bank later.', 'A promise that replaces an older one, and the reason of a dispute. Here a dispute is a switch, and its days are counted.', 'The question “Do we go on with this customer?” after money was given up.']],
   ['Month-end and tax', ['The page GST return with its boxes, the lists behind each box and the day it was filed, and what to add for money that was paid ahead for goods.', 'Files for Tally with a number for each version, and what changed since the last one.', 'The comparison of the opening balances with Tally, line by line, and several more checks before a month closes.', 'The reports Sales register, Gross margin and Stock movements as lists of their own. Here the same rows are in the file of Data for Excel.']],
-  ['Who may do what', ['Six kinds of yes ask for your own password once more, such as another bank account or money back to a customer.', 'A stand-in while somebody is away, a new approver only with the yes of another one, and a list of the rights that changed this week.', 'The full log for the approver, that nobody can change. Here Audit log shows the last things you did.']],
+  ['Who may do what', ['Six kinds of yes ask for your own password once more, such as another bank account or money back to a customer.', 'A stand-in while somebody is away, a new approver only with the yes of another one, and a list of the rights that changed this week.', 'The full log for the approver, that nobody can change. Here Audit log shows the last things you did.', 'Settings, Approvals lists nine more kinds of approval there: a counted difference taken back, a changed best-before date, a corrected purchase price, a load from Excel, what a platform paid for a lost parcel, payment details, a new approver, a new password and a stand-in. An invoice without a warning can go out by itself there, up to an amount an approver signed. And a rule ends there when the approver who signed it leaves.']],
   ['Warnings, measures and reports', ['Today has more lines there: orders to pack, late shipments, invoices late for approval, reminders that did not go out, products without a price.', 'A letter to management every Monday.', 'Five of the 21 early warnings need a server, a file that comes in by itself, or the tax office. They stand on the page Early warnings with that word. No warning goes out by mail here.', 'Some lines of Please have a look are missing: fees that jump, a changed delivery address, new rights, a yes within seconds, a delivery without a signature.', 'The limits of the warnings and measures can be changed in the real system, in Settings. The measure for invoices sent by noon needs a real clock, so it has no colour here.', 'PowerPoint, PDF and the monthly pack of a dashboard, and sharing a report with some roles only.', 'The address and the keys with which Excel fetches new figures by itself.']],
 ];
 function leftOut() {
@@ -10882,8 +11003,8 @@ const A = {
   reopen(i) { need('finance.manage'); because(i.why); C.assertLast(S().periods.find(p => p.id === Number(i.id))); C.ask('period.reopen', 'period', Number(i.id), [], i.why); return { ok: 'An approver has to agree.' }; },
   rematch(i) { need('masterdata.manage'); const a = T('alias').find(a => a.kind === i.kind && (a.party || null) === (Number(i.party) || null) && C.low(a.v) === C.low(i.v)), p = prod(Number(i.p)); if (!a || !p) throw new C.Rule('alias', 'Choose the right product.'); if (a.p === p.id) return { ok: `“${a.v}” already means ${p.name}.` }; const was = prod(a.p).name; a.p = p.id; a.n = null; C.audit(`“${a.v}” means ${p.name} now, before ${was}`); return { ok: `“${a.v}” means ${p.name} from now on.` }; },
   product(i) { need('masterdata.manage'); if (!C.filled(i.sku) || !C.filled(i.name)) throw new C.Rule('product', 'Enter the SKU and the name.'); if (T('prod').some(p => C.low(p.sku) === C.low(i.sku))) throw new C.Rule('sku', 'This SKU exists already.'); if (i.sku.trim().length > 40) throw new C.Rule('sku', 'A SKU has at most 40 characters.'); if (C.int(i.ctn) < 1) throw new C.Rule('ctn', 'Enter the units per carton.'); const code = String(i.barcode || '').trim(); if (code && !/^\d{8,14}$/.test(code)) throw new C.Rule('barcode', 'A barcode has 8 to 14 digits.'); if (code && T('prod').some(p => p.barcode === code)) throw new C.Rule('barcode', 'Another product has this barcode.'); const p = add('prod', { sku: i.sku.trim(), name: i.name.trim(), ctn: C.int(i.ctn), barcode: code }); C.audit(`Product ${p.name} added`); return { ok: 'Saved. It needs a price before it can be sold.' }; },
-  customer(i) { need('masterdata.manage'); const c = cust(i.id); if (C.int(i.days) > 180) throw new C.Rule('customer', 'Credit days lie between 0 and 180.'); if (C.int(i.life) > 730) throw new C.Rule('customer', 'Shelf life lies between 1 and 730 days.'); if (n(i.com) < 0 || n(i.com) > 6000) throw new C.Rule('customer', 'A commission lies between 0 and 60%.'); if (n(i.limit) < 0) throw new C.Rule('customer', 'A credit limit is not below zero.'); c.life = C.int(i.life) || null; const next = { days: C.int(i.days), limit: C.filled(i.limit) ? n(i.limit) : null, com: n(i.com), incl: i.incl ? 1 : 0 }; if (c.limit === null) { c.limit = next.limit; delete next.limit; }
-    const x = C.askChange('master.terms', 'cust', c.id, c, next); C.audit(`Rules of ${c.name} changed`); return { ok: x ? 'Saved. The terms count as soon as an approver agrees.' : 'Saved.' }; },
+  customer(i) { need('masterdata.manage'); const c = cust(i.id); if (C.int(i.days) > 180) throw new C.Rule('customer', 'Credit days lie between 0 and 180.'); if (C.int(i.life) > 730) throw new C.Rule('customer', 'Shelf life lies between 1 and 730 days.'); if (n(i.com) < 0 || n(i.com) > 6000) throw new C.Rule('customer', 'A commission lies between 0 and 60%.'); if (n(i.limit) < 0) throw new C.Rule('customer', 'A credit limit is not below zero.'); c.life = C.int(i.life) || null; const next = { days: C.int(i.days), limit: C.filled(i.limit) ? n(i.limit) : null, com: n(i.com), incl: i.incl ? 1 : 0, check: C.CHECKS[i.check] ? i.check : c.check || 'limit' }; if (c.limit === null) { c.limit = next.limit; delete next.limit; }
+    const x = C.askChange('master.terms', 'cust', c.id, { ...c, check: c.check || 'limit' }, next); C.audit(`Rules of ${c.name} changed`); return { ok: x ? 'Saved. The terms count as soon as an approver agrees.' : 'Saved.' }; },
   newPrice(i) { need('prices.request'); if (cost(i.v) <= 0 || cost(i.v) > 1000000000) throw new C.Rule('price', 'Enter a price above 0 and up to 100,000.'); if (!C.isDay(i.from) || i.from < addDays(S().today, -1095) || i.from > addDays(S().today, 730)) throw new C.Rule('price', 'Enter the day the price starts. It lies within the last three or the next two years.'); const own = C.priceFor(Number(i.p), Number(i.c) || null, i.from), now = own ?? C.priceFor(Number(i.p), null, i.from), same = T('price').some(p => p.st === 'pending' && p.p === Number(i.p) && (p.c || null) === (Number(i.c) || null) && p.v === cost(i.v) && p.from === i.from), far = now && !(now <= 2 * cost(i.v) && 2 * cost(i.v) <= 4 * now), pr = prod(Number(i.p));
     if (same) throw new C.Rule('price.waits', 'This price already waits for an approver. Nothing was sent a second time.');
     const strange = i.from < C.addMonths(S().today, -2) || i.from > C.addMonths(S().today, 6);
@@ -10907,6 +11028,10 @@ const A = {
     // One person changes how long we wait. What decides which invoice counts as clean, or stands on one, needs a second.
     ALONE.forEach(k => { if (s[k] !== next[k]) C.audit(`${U.RULE[k]}: ${s[k]} to ${next[k]}`).alone = 1; s[k] = next[k]; delete next[k]; });
     const x = C.askChange('settings.rules', 'settings', 1, s, next); C.audit('Settings changed'); return { ok: x ? `Saved. ${C.many(Object.keys(x.p).length, 'change')} ${Object.keys(x.p).length === 1 ? 'counts' : 'count'} as soon as an approver agrees.` : 'Saved.' }; },
+  /** Which approvals are needed. Whoever switches one off is never the one who agrees to it: the change waits for an approver, who signs it as a rule. */
+  approvals(i) { need('admin'); const s = S().set, keys = C.SWITCHES(), now = { ...s, ...Object.fromEntries(keys.map(k => [k, s[k] === 'off' ? 'off' : 'on'])) }, next = Object.fromEntries(keys.filter(k => i[k] !== undefined).map(k => [k, i[k] === 'off' ? 'off' : 'on']));
+    const x = C.askChange('settings.rules', 'settings', 1, now, next), mine = x ? Object.keys(x.p).filter(k => keys.includes(k)).length : 0; C.audit('Approvals under Settings changed');
+    return { ok: mine ? `Saved. ${C.many(mine, 'row')} ${mine === 1 ? 'changes' : 'change'} as soon as an approver agrees. Until then everything waits as before.` : 'Saved. Nothing waits for an approver.' }; },
   aiLive() { need('admin'); const a = S().ai; a.live = !a.live; C.audit(`AI switched ${a.live ? 'on' : 'off'}`); return { ok: a.live ? 'The workers are on again.' : 'All workers are off. Try the same steps, everything still works.' }; },
   ai({ k }) { need('admin'); const a = S().ai; a.on[k] = a.on[k] ? 0 : 1; C.audit(`${U.AGENTS[k][0]} switched ${a.on[k] ? 'on' : 'off'}`); return {}; },
   ask({ q }) { const [a, seen, why] = answer(q); G.ui.chat.push({ q, a, seen, why, u: S().user }); ran('assistant', q.slice(0, 80), 'Fixed rules'); return {}; },
@@ -11229,6 +11354,7 @@ function render(msg) {
   hideTip();
   document.title = v.title === 'Today' ? 'Alkemal Core playground' : `${v.title}, Alkemal Core`;
   $('#about').textContent = !G.AI.st.mode || !S().ai.live ? 'Reading by AI is simulated and nothing you type leaves this page.' : `Questions and papers go to Claude ${{ claude: 'through your own account', key: 'with your own API key', relay: 'through the relay of this demo' }[G.AI.st.mode]}, only when you press a button.`;
+  { const l = C.aloneNow(); $('#alone').textContent = l.length ? ` Posted without an approver, under a rule an approver signed in Settings, Approvals: ${l.join(', ')}.` : ''; }
   if (msg) say(msg);
   strip2();
   wire();
@@ -11246,7 +11372,7 @@ function attempt(name, { sure, said, ...data } = {}) {
   if (group && data.reasonCode===undefined && C.filled(data.why)) data.reasonCode=group==='CX'?'other':group+'-OTH';
   const before = JSON.stringify(C.pack(C.state));
   S().minute = Math.min(1435, S().minute + 4);
-  try { const out = C.answering({ sure, why: said }, () => A[name](data) || {}); G.Watch.look(); return out; } catch (e) { C.boot(JSON.parse(before)); throw e; }
+  try { const out = C.answering({ sure, why: said }, () => C.ruled(() => A[name](data) || {})); G.Watch.look(); return out; } catch (e) { C.boot(JSON.parse(before)); throw e; }
 }
 /** What looks odd is asked beside the button, not refused. The tick is for this question with these figures. */
 const doubts = l => H`<fieldset class="doubts" role="alert"><legend>${l.length > 1 ? 'Please look at this again' : 'Is this right?'}</legend>${l.map(d => H`<div><p>${d.text}</p><label class="tick"><input type="checkbox" name="sure[]" value="${d.key}"> ${d.tick}</label></div>`)}<label>Why it is right, in a few words<input name="said" maxlength="500" autocomplete="off" placeholder="who said so, or which paper shows it"></label><small>If it is not right, correct it above and press again. Your answer is kept with the record, and a second person sees it.</small></fieldset>`;
